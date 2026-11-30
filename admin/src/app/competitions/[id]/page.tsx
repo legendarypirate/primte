@@ -205,22 +205,7 @@ function parseSquads(raw: unknown): SquadRow[] {
   );
 }
 
-function squadTimeLabel(squad: SquadRow) {
-  if (!squad.timeStart && !squad.timeEnd) return "";
-  return [squad.timeStart, squad.timeEnd].filter(Boolean).join(" – ");
-}
-
-function squadStageNames(squad: SquadRow, stages: StageRow[]) {
-  const byNumber = new Map(stages.map((stage) => [stage.number, stage]));
-  return (squad.stageNumbers || [])
-    .map((n) => {
-      const stage = byNumber.get(n);
-      return stage ? stageTitle(stage) : `Stage ${n}`;
-    })
-    .filter(Boolean);
-}
-
-function groupedSquadSchedule(squads: SquadRow[], stages: StageRow[]) {
+function groupedSquadSchedule(squads: SquadRow[]) {
   const groups = new Map<string, SquadRow[]>();
   for (const squad of squads) {
     const key = squad.date || "";
@@ -239,7 +224,6 @@ function groupedSquadSchedule(squads: SquadRow[], stages: StageRow[]) {
       date,
       dayLabel: rows.find((row) => row.dayLabel)?.dayLabel || "",
       squads: rows,
-      stageNames: [...new Set(rows.flatMap((row) => squadStageNames(row, stages)))],
     };
   });
 }
@@ -900,161 +884,135 @@ export default function CompetitionDetailPage() {
         </TabsContent>
 
         <TabsContent value="squads" className="mt-2">
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(20rem,0.8fr)]">
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between gap-3">
-                <div>
-                  <CardTitle>Скуад</CardTitle>
-                  <p className="mt-0.5 text-sm text-muted-foreground">
-                    Огноо, цаг болон Stage табын стэйжүүдийг скуад бүрт онооно.
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setForm((current) => ({
-                    ...current,
-                    squads: withDayLabels([...current.squads, nextSquad(current)]),
-                  }))}
-                >
-                  + Нэмэх
-                </Button>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {form.squads.map((sq, i) => (
-                  <div key={`${sq.label}-${i}`} className="space-y-3 rounded-xl border p-3">
-                    <div className="grid gap-2 md:grid-cols-[8rem_1fr_auto]">
-                      <div className="space-y-1">
-                        <Label>Скуад</Label>
-                        <Input
-                          placeholder="SQ1"
-                          value={sq.label}
-                          onChange={(e) => patchSquad(i, { label: e.target.value })}
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label>Огноо</Label>
-                        <DatePicker
-                          value={sq.date}
-                          minDate={form.eventDate || undefined}
-                          maxDate={form.eventEndDate || form.eventDate || undefined}
-                          onChange={(date) => patchSquad(i, { date })}
-                        />
-                      </div>
-                      <div className="flex items-end">
-                        <IconActionButton
-                          action="delete"
-                          onClick={() => setForm((current) => ({
-                            ...current,
-                            squads: withDayLabels(current.squads.filter((_, j) => j !== i)),
-                          }))}
-                        />
-                      </div>
-                    </div>
-                    <div className="space-y-1">
-                      <Label>Цаг</Label>
-                      <TimeRangePicker
-                        start={sq.timeStart}
-                        end={sq.timeEnd}
-                        onStart={(timeStart) => patchSquad(i, { timeStart })}
-                        onEnd={(timeEnd) => patchSquad(i, { timeEnd })}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <Label>Стэйж</Label>
-                        {form.stages.length > 0 && (
-                          <button
-                            type="button"
-                            className="text-xs text-primary hover:underline"
-                            onClick={() => patchSquad(i, {
-                              stageNumbers: sq.stageNumbers.length === form.stages.length
-                                ? []
-                                : form.stages.map((stage) => stage.number),
-                            })}
-                          >
-                            {sq.stageNumbers.length === form.stages.length ? "Бүгдийг болих" : "Бүгдийг сонгох"}
-                          </button>
-                        )}
-                      </div>
-                      {form.stages.length ? (
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          {form.stages.map((stage) => (
-                            <label
-                              key={stage.number}
-                              className="flex cursor-pointer items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={sq.stageNumbers.includes(stage.number)}
-                                onChange={() => toggleSquadStage(i, stage.number)}
-                                className="size-4 accent-primary"
-                              />
-                              <span>
-                                <span className="font-medium">{stageTitle(stage)}</span>
-                                {stage.minShots > 0 && (
-                                  <span className="ml-1 text-[11px] text-muted-foreground">
-                                    {stage.minShots} буудалт
-                                  </span>
-                                )}
-                              </span>
-                            </label>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-sm text-muted-foreground">
-                          Эхлээд <span className="font-medium">Stage</span> таб дээр стэйж нэмнэ үү. Скуадын стэйжүүд тэндээс гарна.
-                        </p>
-                      )}
-                    </div>
-                    {(sq.dayLabel || squadTimeLabel(sq)) && (
-                      <p className="text-xs text-muted-foreground">
-                        {[sq.dayLabel, formatDateKey(sq.date) || sq.date, squadTimeLabel(sq)].filter(Boolean).join(" · ")}
-                      </p>
-                    )}
-                  </div>
-                ))}
-                {!form.squads.length && (
-                  <p className="py-6 text-center text-sm text-muted-foreground">
-                    Скуад алга. «Нэмэх» дарж SQ1, SQ2… үүсгээд огноо, цаг, стэйжээ сонгоно уу.
-                  </p>
-                )}
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1"><Label>Нэг скуад</Label><Input type="number" value={form.squadCapacity} onChange={(e) => setForm({ ...form, squadCapacity: Number(e.target.value) })} /></div>
-                  <div className="space-y-1"><Label>Нэг ээлжинд</Label><Input type="number" value={form.squadsPerShift} onChange={(e) => setForm({ ...form, squadsPerShift: Number(e.target.value) })} /></div>
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Хуваарь</CardTitle>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between gap-3">
+              <div>
+                <CardTitle>Скуад & хуваарь</CardTitle>
                 <p className="mt-0.5 text-sm text-muted-foreground">
-                  Скуадын огноо, цаг, стэйжээс автоматаар гарна.
+                  Скуад бүрт огноо, цаг, стэйж сонгоно. Хуваарь эндээс автоматаар гарна.
                 </p>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {groupedSquadSchedule(form.squads, form.stages).map((group) => (
-                  <div key={group.date || group.dayLabel || "undated"} className="rounded-xl border p-3 space-y-2">
-                    <div className="text-sm font-medium">
-                      {[group.dayLabel, formatDateKey(group.date) || group.date || "Огноогүй"].filter(Boolean).join(" · ")}
-                    </div>
-                    {group.squads.map((sq, squadIndex) => (
-                      <div key={`${sq.label}-${squadIndex}`} className="text-sm text-muted-foreground">
-                        <span className="font-medium text-foreground">{sq.label}</span>
-                        {squadTimeLabel(sq) ? ` · ${squadTimeLabel(sq)}` : ""}
-                        {squadStageNames(sq, form.stages).length
-                          ? ` · ${squadStageNames(sq, form.stages).join(", ")}`
-                          : ""}
-                      </div>
-                    ))}
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setForm((current) => ({
+                  ...current,
+                  squads: withDayLabels([...current.squads, nextSquad(current)]),
+                }))}
+              >
+                + Нэмэх
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1"><Label>Нэг скуад</Label><Input type="number" value={form.squadCapacity} onChange={(e) => setForm({ ...form, squadCapacity: Number(e.target.value) })} /></div>
+                <div className="space-y-1"><Label>Нэг ээлжинд</Label><Input type="number" value={form.squadsPerShift} onChange={(e) => setForm({ ...form, squadsPerShift: Number(e.target.value) })} /></div>
+              </div>
+              {groupedSquadSchedule(form.squads).map((group) => (
+                <div key={group.date || group.dayLabel || "undated"} className="space-y-3">
+                  <div className="text-sm font-semibold">
+                    {[group.dayLabel, formatDateKey(group.date) || group.date || "Огноогүй"].filter(Boolean).join(" · ")}
                   </div>
-                ))}
-                {!form.squads.length && (
-                  <p className="py-6 text-center text-sm text-muted-foreground">Скуад нэмсний дараа хуваарь энд харагдана.</p>
-                )}
-              </CardContent>
-            </Card>
-          </div>
+                  {group.squads.map((sq) => {
+                    const i = form.squads.indexOf(sq);
+                    return (
+                      <div key={`${sq.label}-${i}`} className="space-y-3 rounded-xl border p-3">
+                        <div className="grid gap-2 md:grid-cols-[8rem_1fr_auto]">
+                          <div className="space-y-1">
+                            <Label>Скуад</Label>
+                            <Input
+                              placeholder="SQ1"
+                              value={sq.label}
+                              onChange={(e) => patchSquad(i, { label: e.target.value })}
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label>Огноо</Label>
+                            <DatePicker
+                              value={sq.date}
+                              minDate={form.eventDate || undefined}
+                              maxDate={form.eventEndDate || form.eventDate || undefined}
+                              onChange={(date) => patchSquad(i, { date })}
+                            />
+                          </div>
+                          <div className="flex items-end">
+                            <IconActionButton
+                              action="delete"
+                              onClick={() => setForm((current) => ({
+                                ...current,
+                                squads: withDayLabels(current.squads.filter((_, j) => j !== i)),
+                              }))}
+                            />
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          <Label>Цаг</Label>
+                          <TimeRangePicker
+                            start={sq.timeStart}
+                            end={sq.timeEnd}
+                            onStart={(timeStart) => patchSquad(i, { timeStart })}
+                            onEnd={(timeEnd) => patchSquad(i, { timeEnd })}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <Label>Стэйж</Label>
+                            {form.stages.length > 0 && (
+                              <button
+                                type="button"
+                                className="text-xs text-primary hover:underline"
+                                onClick={() => patchSquad(i, {
+                                  stageNumbers: sq.stageNumbers.length === form.stages.length
+                                    ? []
+                                    : form.stages.map((stage) => stage.number),
+                                })}
+                              >
+                                {sq.stageNumbers.length === form.stages.length ? "Бүгдийг болих" : "Бүгдийг сонгох"}
+                              </button>
+                            )}
+                          </div>
+                          {form.stages.length ? (
+                            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                              {form.stages.map((stage) => (
+                                <label
+                                  key={stage.number}
+                                  className="flex cursor-pointer items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={sq.stageNumbers.includes(stage.number)}
+                                    onChange={() => toggleSquadStage(i, stage.number)}
+                                    className="size-4 accent-primary"
+                                  />
+                                  <span>
+                                    <span className="font-medium">{stageTitle(stage)}</span>
+                                    {stage.minShots > 0 && (
+                                      <span className="ml-1 text-[11px] text-muted-foreground">
+                                        {stage.minShots} буудалт
+                                      </span>
+                                    )}
+                                  </span>
+                                </label>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-sm text-muted-foreground">
+                              Эхлээд <span className="font-medium">Stage</span> таб дээр стэйж нэмнэ үү. Скуадын стэйжүүд тэндээс гарна.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+              {!form.squads.length && (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  Скуад алга. «Нэмэх» дарж SQ1, SQ2… үүсгээд огноо, цаг, стэйжээ сонгоно уу.
+                </p>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
 
         <TabsContent value="content" className="mt-2 space-y-4">
