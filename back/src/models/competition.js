@@ -18,6 +18,7 @@ const Competition = sequelize.define('Competition', {
   stageCount: { type: DataTypes.INTEGER, defaultValue: 0, field: 'stage_count' },
   minShots: { type: DataTypes.INTEGER, defaultValue: 0, field: 'min_shots' },
   matchTypeId: { type: DataTypes.UUID, field: 'match_type_id' },
+  matchTypeIds: { type: DataTypes.JSONB, defaultValue: [], field: 'match_type_ids' },
   divisionIds: { type: DataTypes.JSONB, defaultValue: [], field: 'division_ids' },
   categories: { type: DataTypes.JSONB, defaultValue: [] },
   squads: { type: DataTypes.JSONB, defaultValue: [] },

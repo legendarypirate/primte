@@ -31,6 +31,7 @@ const {
   serializeMember,
   serializeProduct,
   serializeCompetition,
+  competitionMatchTypeIds,
   serializeRegistration,
   serializeTraining,
   serializePresentMember,
@@ -46,9 +47,20 @@ async function loadCompetitionDivisions(competition) {
   return Division.findAll({ where: { id: ids } });
 }
 
+async function loadCompetitionMatchTypes(competition) {
+  const ids = competitionMatchTypeIds(competition);
+  if (!ids.length) return [];
+  const rows = await MatchType.findAll({ where: { id: ids } });
+  const order = new Map(ids.map((id, i) => [id, i]));
+  return rows
+    .sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99))
+    .map((type) => ({ id: type.id, name: type.name, comment: type.comment }));
+}
+
 async function serializeCompetitionForMember(competition, req, memberId, extra = {}) {
-  const [divisions, joined, registration] = await Promise.all([
+  const [divisions, matchTypes, joined, registration] = await Promise.all([
     loadCompetitionDivisions(competition),
+    extra.matchTypes ? Promise.resolve(extra.matchTypes) : loadCompetitionMatchTypes(competition),
     extra.joined ?? Registration.count({
       where: { competitionId: competition.id, status: { [Op.ne]: 'cancelled' } },
     }),
@@ -63,6 +75,7 @@ async function serializeCompetitionForMember(competition, req, memberId, extra =
   return serializeCompetition(competition, req, {
     ...extra,
     joined,
+    matchTypes,
     registered: Boolean(registration),
     registration,
     requiredPermission,

@@ -31,7 +31,7 @@ type Competition = {
   stageCount?: number;
 };
 
-const empty = { title: "", subtitle: "", eventDate: "", location: "", capacity: 50, fee: 250000, status: "upcoming" };
+const empty = { title: "", eventDate: "", location: "", capacity: 50, fee: 250000, status: "upcoming" };
 
 export default function CompetitionsPage() {
   const router = useRouter();
@@ -181,7 +181,6 @@ export default function CompetitionsPage() {
         }
       >
         <div className="space-y-1"><Label>Нэр</Label><Input autoFocus value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
-        <div className="space-y-1"><Label>Дэд гарчиг</Label><Input value={form.subtitle} onChange={(e) => setForm({ ...form, subtitle: e.target.value })} placeholder="IPSC Action Air" /></div>
         <div className="space-y-1"><Label>Эхлэх огноо</Label><DatePicker value={form.eventDate} onChange={(eventDate) => setForm({ ...form, eventDate })} /></div>
         <div className="space-y-1"><Label>Байршил</Label><Input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} /></div>
         <div className="grid grid-cols-2 gap-2">

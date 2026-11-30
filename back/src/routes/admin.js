@@ -34,6 +34,7 @@ const {
   serializeMember,
   serializeProduct,
   serializeCompetition,
+  competitionMatchTypeIds,
   serializeRegistration,
   serializeTraining,
   serializeNotice,
@@ -73,7 +74,7 @@ const {
 const COMPETITION_FIELDS = [
   'title', 'subtitle', 'eventDate', 'eventEndDate', 'registrationOpenAt', 'registrationCloseAt',
   'location', 'organizer', 'imageUrl', 'capacity', 'fee', 'level', 'stageCount', 'minShots',
-  'matchTypeId', 'divisionIds', 'categories', 'squads', 'schedule', 'about', 'prizes', 'rules',
+  'matchTypeId', 'matchTypeIds', 'divisionIds', 'categories', 'squads', 'schedule', 'about', 'prizes', 'rules',
   'requirements', 'refundPolicy', 'extraInfo', 'mdName', 'mdPhone', 'mdEmail', 'squadCapacity',
   'squadsPerShift', 'lateRegistrationNote', 'facts', 'tags', 'status',
 ];
@@ -84,14 +85,26 @@ async function loadCompetitionDivisions(competition) {
   return Division.findAll({ where: { id: ids } });
 }
 
+async function loadCompetitionMatchTypes(competition) {
+  const ids = competitionMatchTypeIds(competition);
+  if (!ids.length) return [];
+  const rows = await MatchType.findAll({ where: { id: ids } });
+  const order = new Map(ids.map((id, i) => [id, i]));
+  return rows
+    .sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99))
+    .map((type) => ({ id: type.id, name: type.name, comment: type.comment }));
+}
+
 async function serializeCompetitionAdmin(competition, req, extra = {}) {
-  const [divisions, joined] = await Promise.all([
+  const [divisions, matchTypes, joined] = await Promise.all([
     loadCompetitionDivisions(competition),
+    extra.matchTypes ? Promise.resolve(extra.matchTypes) : loadCompetitionMatchTypes(competition),
     extra.joined ?? Registration.count({ where: { competitionId: competition.id, status: { [Op.ne]: 'cancelled' } } }),
   ]);
   return serializeCompetition(competition, req, {
     ...extra,
     joined,
+    matchTypes,
     divisions: divisions.map((d) => ({
       id: d.id,
       abbreviation: d.abbreviation,
@@ -144,10 +157,36 @@ function sanitizeCompetitionInput(body) {
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) out[key] = null;
   }
-  if (out.matchTypeId === '') out.matchTypeId = null;
+  if (Array.isArray(out.matchTypeIds)) {
+    out.matchTypeIds = [...new Set(out.matchTypeIds.map((id) => String(id || '').trim()).filter(Boolean))];
+    out.matchTypeId = out.matchTypeIds[0] || null;
+  } else if (out.matchTypeId === '') {
+    out.matchTypeId = null;
+  }
   if (Array.isArray(out.squads)) {
     out.squads = out.squads.filter((s) => s && String(s.label || '').trim());
   }
+  return out;
+}
+
+async function applyMatchTypeFields(out) {
+  if (!Array.isArray(out.matchTypeIds)) return out;
+  const ids = out.matchTypeIds;
+  if (!ids.length) {
+    out.matchTypeId = null;
+    out.subtitle = '';
+    return out;
+  }
+  const types = await MatchType.findAll({ where: { id: ids } });
+  const valid = new Set(types.map((type) => type.id));
+  out.matchTypeIds = ids.filter((id) => valid.has(id));
+  out.matchTypeId = out.matchTypeIds[0] || null;
+  const order = new Map(out.matchTypeIds.map((id, i) => [id, i]));
+  out.subtitle = types
+    .filter((type) => valid.has(type.id))
+    .sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99))
+    .map((type) => type.name)
+    .join(' · ');
   return out;
 }
 
@@ -833,14 +872,14 @@ router.get('/competitions/:id', requirePermission('competitions.view'), async (r
 });
 
 router.post('/competitions', requirePermission('competitions.manage'), async (req, res) => {
-  const competition = await Competition.create(sanitizeCompetitionInput(req.body));
+  const competition = await Competition.create(await applyMatchTypeFields(sanitizeCompetitionInput(req.body)));
   res.status(201).json({ competition: await serializeCompetitionAdmin(competition, req, { joined: 0 }) });
 });
 
 router.put('/competitions/:id', requirePermission('competitions.manage'), async (req, res) => {
   const competition = await Competition.findByPk(req.params.id);
   if (!competition) return res.status(404).json({ message: 'Тэмцээн олдсонгүй.' });
-  await competition.update(sanitizeCompetitionInput(req.body));
+  await competition.update(await applyMatchTypeFields(sanitizeCompetitionInput(req.body)));
   await competition.reload({ include: [{ model: MatchType, required: false }] });
   res.json({ competition: await serializeCompetitionAdmin(competition, req) });
 });

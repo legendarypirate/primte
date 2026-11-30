@@ -73,7 +73,7 @@ type CompetitionForm = {
   squadsPerShift: number;
   lateRegistrationNote: string;
   imageUrl: string;
-  matchTypeId: string;
+  matchTypeIds: string[];
   divisionIds: string[];
   categories: string[];
   requirements: string[];
@@ -105,8 +105,8 @@ const emptyForm: CompetitionForm = {
   title: "", subtitle: "", eventDate: "", eventEndDate: "", registrationOpenAt: "", registrationCloseAt: "",
   location: "", organizer: "", capacity: 50, fee: 0, level: "", stageCount: 0, minShots: 0, status: "upcoming",
   about: "", prizes: "", rules: "", extraInfo: "", mdName: "", mdPhone: "", mdEmail: "",
-  squadCapacity: 8, squadsPerShift: 3, lateRegistrationNote: "", imageUrl: "", matchTypeId: "",
-  divisionIds: [], categories: ["Overall", "Lady", "Junior", "Senior"], requirements: [], refundPolicy: [],
+  squadCapacity: 8, squadsPerShift: 3, lateRegistrationNote: "", imageUrl: "",
+  matchTypeIds: [], divisionIds: [], categories: ["Overall", "Lady", "Junior", "Senior"], requirements: [], refundPolicy: [],
   squads: [], schedule: [], facts: [], tags: [],
 };
 
@@ -153,7 +153,7 @@ export default function CompetitionDetailPage() {
 
   const load = useCallback(async () => {
     const [compRes, lookupRes, regRes] = await Promise.all([
-      api<{ competition: CompetitionForm & { joined?: number } }>(`/api/admin/competitions/${id}`),
+      api<{ competition: CompetitionForm & { joined?: number; matchTypeId?: string } }>(`/api/admin/competitions/${id}`),
       api<{ divisions: Division[]; matchTypes: MatchType[] }>("/api/admin/lookups"),
       api<{ registrations: Registration[] }>(`/api/admin/competitions/${id}/registrations`),
     ]);
@@ -184,7 +184,7 @@ export default function CompetitionDetailPage() {
       squadsPerShift: c.squadsPerShift ?? 3,
       lateRegistrationNote: c.lateRegistrationNote || "",
       imageUrl: c.imageUrl || "",
-      matchTypeId: c.matchTypeId || "",
+      matchTypeIds: c.matchTypeIds?.length ? c.matchTypeIds : (c.matchTypeId ? [c.matchTypeId] : []),
       divisionIds: c.divisionIds || [],
       categories: c.categories?.length ? c.categories : emptyForm.categories,
       requirements: c.requirements || [],
@@ -217,7 +217,7 @@ export default function CompetitionDetailPage() {
         eventEndDate: form.eventEndDate || null,
         registrationOpenAt: form.registrationOpenAt || null,
         registrationCloseAt: form.registrationCloseAt || null,
-        matchTypeId: form.matchTypeId || null,
+        matchTypeIds: form.matchTypeIds,
       };
       await api(`/api/admin/competitions/${id}`, { method: "PUT", body: JSON.stringify(payload) });
       toast.success("Хадгаллаа");
@@ -250,6 +250,15 @@ export default function CompetitionDetailPage() {
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Алдаа");
     }
+  }
+
+  function toggleMatchType(matchTypeId: string) {
+    setForm((f) => ({
+      ...f,
+      matchTypeIds: f.matchTypeIds.includes(matchTypeId)
+        ? f.matchTypeIds.filter((id) => id !== matchTypeId)
+        : [...f.matchTypeIds, matchTypeId],
+    }));
   }
 
   function toggleDivision(divisionId: string) {
@@ -365,13 +374,29 @@ export default function CompetitionDetailPage() {
           <Card>
             <CardContent className="grid gap-5 pt-6 md:grid-cols-2">
               <div className="space-y-1 md:col-span-2"><Label>Нэр</Label><Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
-              <div className="space-y-1"><Label>Дэд гарчиг (IPSC Action Air)</Label><Input value={form.subtitle} onChange={(e) => setForm({ ...form, subtitle: e.target.value })} /></div>
-              <div className="space-y-1">
+              <div className="space-y-1 md:col-span-2">
                 <Label>Match type</Label>
-                <FieldSelect value={form.matchTypeId} onChange={(matchTypeId) => setForm({ ...form, matchTypeId })}>
-                  <option value="">—</option>
-                  {matchTypes.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </FieldSelect>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {matchTypes.map((m) => (
+                    <label
+                      key={m.id}
+                      className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={form.matchTypeIds.includes(m.id)}
+                        onChange={() => toggleMatchType(m.id)}
+                        className="size-4 accent-primary"
+                      />
+                      {m.name}
+                    </label>
+                  ))}
+                </div>
+                {!matchTypes.length && (
+                  <p className="text-sm text-muted-foreground">
+                    <Link href="/match-types" className="text-primary underline">Тоглолтын төрөл</Link> нэмнэ үү.
+                  </p>
+                )}
               </div>
               <div className="space-y-1"><Label>Тэмцээн эхлэх</Label><DatePicker value={form.eventDate} onChange={(eventDate) => setForm({ ...form, eventDate })} /></div>
               <div className="space-y-1"><Label>Тэмцээн дуусах</Label><DatePicker value={form.eventEndDate} onChange={(eventEndDate) => setForm({ ...form, eventEndDate })} /></div>

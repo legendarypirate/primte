@@ -31,6 +31,7 @@ const {
   serializePurchase,
   serializeNotice,
   serializeCompetition,
+  competitionMatchTypeIds,
   formatDate,
   formatTime,
 } = require('../utils/helpers');
@@ -63,12 +64,24 @@ async function competitionJoinedMap() {
   return Object.fromEntries(counts.map((c) => [c.competitionId, Number(c.joined)]));
 }
 
-function serializeParentCompetition(competition, req, children, extra = {}) {
+async function loadCompetitionMatchTypes(competition) {
+  const ids = competitionMatchTypeIds(competition);
+  if (!ids.length) return [];
+  const rows = await MatchType.findAll({ where: { id: ids } });
+  const order = new Map(ids.map((id, i) => [id, i]));
+  return rows
+    .sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99))
+    .map((type) => ({ id: type.id, name: type.name, comment: type.comment }));
+}
+
+async function serializeParentCompetition(competition, req, children, extra = {}) {
   const requiredPermission = matchPermissionForCompetition(competition);
   const eligible = eligibleChildrenFor(competition, children);
+  const matchTypes = extra.matchTypes || await loadCompetitionMatchTypes(competition);
   return {
     ...serializeCompetition(competition, req, {
       ...extra,
+      matchTypes,
       requiredPermission,
       canRegister: eligible.length > 0,
     }),
@@ -84,8 +97,10 @@ async function listParentCompetitions(req, { eligibleOnly = false } = {}) {
     order: [['eventDate', 'ASC']],
   });
   const joined = await competitionJoinedMap();
-  const rows = competitions.map((competition) =>
-    serializeParentCompetition(competition, req, children, { joined: joined[competition.id] || 0 })
+  const rows = await Promise.all(
+    competitions.map((competition) =>
+      serializeParentCompetition(competition, req, children, { joined: joined[competition.id] || 0 })
+    )
   );
   return eligibleOnly ? rows.filter((row) => (row.eligibleChildren || []).length > 0) : rows;
 }
@@ -136,7 +151,7 @@ router.get('/competitions/:id', async (req, res) => {
     where: { competitionId: competition.id, status: { [Op.ne]: 'cancelled' } },
   });
   res.json({
-    competition: serializeParentCompetition(competition, req, children, { joined }),
+    competition: await serializeParentCompetition(competition, req, children, { joined }),
   });
 });
 

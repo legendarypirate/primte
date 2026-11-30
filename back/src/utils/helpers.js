@@ -145,6 +145,15 @@ function buildCompetitionFacts(competition) {
   return facts;
 }
 
+function competitionMatchTypeIds(competition = {}) {
+  const fromArray = Array.isArray(competition.matchTypeIds)
+    ? competition.matchTypeIds.map((id) => String(id || '').trim()).filter(Boolean)
+    : [];
+  if (fromArray.length) return [...new Set(fromArray)];
+  if (competition.matchTypeId) return [String(competition.matchTypeId)];
+  return [];
+}
+
 function serializeCompetition(competition, req, extra = {}) {
   const registration = extra.registration || null;
   const regStatus = registration?.status;
@@ -156,10 +165,18 @@ function serializeCompetition(competition, req, extra = {}) {
     else status = 'registered';
   }
 
+  const matchTypeIds = competitionMatchTypeIds(competition);
+  const matchTypes = extra.matchTypes
+    || (competition.MatchType
+      ? [{ id: competition.MatchType.id, name: competition.MatchType.name, comment: competition.MatchType.comment }]
+      : []);
+  const matchType = extra.matchType || matchTypes[0] || null;
+  const subtitle = matchTypes.map((t) => t.name).filter(Boolean).join(' · ') || competition.subtitle || '';
+
   return {
     id: competition.id,
     title: competition.title,
-    subtitle: competition.subtitle,
+    subtitle,
     dateLabel: dateRangeLabel(competition.eventDate, competition.eventEndDate) || formatDate(competition.eventDate),
     eventDate: competition.eventDate,
     eventEndDate: competition.eventEndDate,
@@ -189,10 +206,10 @@ function serializeCompetition(competition, req, extra = {}) {
     squadCapacity: competition.squadCapacity,
     squadsPerShift: competition.squadsPerShift,
     lateRegistrationNote: competition.lateRegistrationNote,
-    matchTypeId: competition.matchTypeId,
-    matchType: extra.matchType || (competition.MatchType
-      ? { id: competition.MatchType.id, name: competition.MatchType.name, comment: competition.MatchType.comment }
-      : null),
+    matchTypeId: matchTypeIds[0] || competition.matchTypeId || null,
+    matchTypeIds,
+    matchType,
+    matchTypes,
     divisionIds: competition.divisionIds || [],
     divisions: extra.divisions || [],
     categories: competition.categories || [],
@@ -462,6 +479,7 @@ module.exports = {
   serializeProduct,
   serializeProductCategory,
   serializeCompetition,
+  competitionMatchTypeIds,
   serializeRegistration,
   serializeTraining,
   serializeMember,
