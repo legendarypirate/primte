@@ -214,16 +214,13 @@ function verifyMnClientPayload(session) {
 router.post('/member/forgot-password', async (req, res) => {
   try {
     pruneVerifySessions();
-    const { username, phone, password } = req.body || {};
+    const { username, phone } = req.body || {};
     const login = String(phone || username || '').trim();
     if (!login) {
       return res.status(400).json({ message: 'Утасны дугаар оруулна уу.' });
     }
     if (!isValidMnPhone(login)) {
       return res.status(400).json({ message: 'Монгол утасны дугаар буруу (8 орон, 6-9-өөр эхэлнэ).' });
-    }
-    if (!password || String(password).trim().length < 4) {
-      return res.status(400).json({ message: 'Нууц үг хамгийн багадаа 4 тэмдэгт байна.' });
     }
 
     const digits = normalizePhone(login);
@@ -239,9 +236,43 @@ router.post('/member/forgot-password', async (req, res) => {
       phone: digits,
       memberId: member?.id || null,
       parentId: parent?.id || null,
-      passwordHash: await bcrypt.hash(String(password).trim(), 10),
     });
     return res.json(verifyMnClientPayload(session));
+  } catch (err) {
+    return sendAuthError(res, err);
+  }
+});
+
+router.post('/member/forgot-password/confirm', async (req, res) => {
+  try {
+    pruneVerifySessions();
+    const sessionId = String(req.body?.sessionId || '');
+    const password = String(req.body?.password || '').trim();
+    const local = getRememberedSession(sessionId);
+    if (!local || local.purpose !== 'reset') {
+      return res.status(404).json({ message: 'SESSION олдсонгүй' });
+    }
+    if (local.consumed) {
+      return res.status(409).json({ message: 'Энэ баталгаажуулалт аль хэдийн ашиглагдсан.' });
+    }
+    if (password.length < 4) {
+      return res.status(400).json({ message: 'Нууц үг хамгийн багадаа 4 тэмдэгт байна.' });
+    }
+
+    const remote = await getVerifyMnSession(sessionId);
+    if ((remote.sessionStatus || 'PENDING') !== 'VERIFIED') {
+      return res.status(400).json({ message: 'Утас баталгаажаагүй байна.' });
+    }
+
+    local.passwordHash = await bcrypt.hash(password, 10);
+    const result = await applyPasswordReset(local, req);
+    consumeVerifySession(sessionId);
+    return res.json({
+      sessionId,
+      sessionStatus: 'VERIFIED',
+      verifiedAt: remote.verifiedAt || null,
+      ...result,
+    });
   } catch (err) {
     return sendAuthError(res, err);
   }
@@ -346,21 +377,21 @@ router.get('/member/verify/:sessionId', async (req, res) => {
       });
     }
 
+    if (local.purpose === 'reset') {
+      return res.json({
+        sessionId,
+        sessionStatus: 'VERIFIED',
+        purpose: 'reset',
+        verifiedAt: remote.verifiedAt || null,
+        expiresAt: remote.expiresAt || null,
+      });
+    }
+
     if (local.creating) {
       return res.json({ sessionId, sessionStatus: 'PENDING', expiresAt: remote.expiresAt || null });
     }
     local.creating = true;
     try {
-      if (local.purpose === 'reset') {
-        const result = await applyPasswordReset(local, req);
-        consumeVerifySession(sessionId);
-        return res.json({
-          sessionId,
-          sessionStatus: 'VERIFIED',
-          verifiedAt: remote.verifiedAt || null,
-          ...result,
-        });
-      }
       const member = await createVerifiedMember(local);
       consumeVerifySession(sessionId);
       return res.json({
@@ -387,6 +418,11 @@ function memberCanSignIn(member) {
 
 async function applyPasswordReset(pending, req) {
   const secretHash = pending.passwordHash;
+  if (!secretHash) {
+    const err = new Error('Нууц үг оруулна уу.');
+    err.statusCode = 400;
+    throw err;
+  }
   const updates = { passwordHash: secretHash, pinHash: secretHash };
 
   let member = null;
