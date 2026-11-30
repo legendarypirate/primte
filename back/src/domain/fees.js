@@ -1,3 +1,10 @@
+const GROUP_KEYS = ['junior', 'student', 'official'];
+const GROUP_LABELS = {
+  junior: 'Junior',
+  student: 'Student',
+  official: 'Official',
+};
+
 function emptyFeeWindow(overrides = {}) {
   return {
     id: overrides.id || 'window-1',
@@ -8,6 +15,10 @@ function emptyFeeWindow(overrides = {}) {
   };
 }
 
+function emptyGroup(percent = 0) {
+  return { enabled: false, percent };
+}
+
 function emptyFeeSchedule() {
   return {
     windows: [
@@ -15,7 +26,12 @@ function emptyFeeSchedule() {
       emptyFeeWindow({ id: 'standard', label: 'Энгийн бүртгэл', percent: 15 }),
     ],
     latePenalty: { enabled: false, percent: 10 },
-    junior: { enabled: false, percent: 20 },
+    groups: {
+      junior: emptyGroup(10),
+      student: emptyGroup(0),
+      official: emptyGroup(0),
+    },
+    activityDiscounts: [],
   };
 }
 
@@ -73,23 +89,58 @@ function migrateLegacyWindows(src) {
   return windows.filter(Boolean);
 }
 
+function sanitizeGroup(row, fallbackPercent = 0) {
+  const src = row && typeof row === 'object' ? row : {};
+  return {
+    enabled: Boolean(src.enabled),
+    percent: clampPercent(src.percent, fallbackPercent),
+  };
+}
+
+function sanitizeGroups(src) {
+  const groups = src.groups && typeof src.groups === 'object' ? src.groups : {};
+  const juniorLegacy = src.junior && typeof src.junior === 'object' ? src.junior : null;
+  return {
+    junior: sanitizeGroup(groups.junior || juniorLegacy, 10),
+    student: sanitizeGroup(groups.student, 0),
+    official: sanitizeGroup(groups.official, 0),
+  };
+}
+
+function sanitizeActivityDiscount(row) {
+  if (!row || typeof row !== 'object') return null;
+  const activityId = String(row.activityId || row.id || '').trim();
+  if (!activityId) return null;
+  return {
+    activityId,
+    enabled: row.enabled !== false,
+    percent: clampPercent(row.percent, 0),
+  };
+}
+
 function sanitizeFeeSchedule(input) {
   const src = input && typeof input === 'object' ? input : {};
   const defaults = emptyFeeSchedule();
   const late = src.latePenalty && typeof src.latePenalty === 'object' ? src.latePenalty : {};
-  const junior = src.junior && typeof src.junior === 'object' ? src.junior : {};
   const hasWindows = Array.isArray(src.windows);
   const rawWindows = hasWindows ? src.windows : migrateLegacyWindows(src);
+  const seen = new Set();
+  const activityDiscounts = (Array.isArray(src.activityDiscounts) ? src.activityDiscounts : [])
+    .map(sanitizeActivityDiscount)
+    .filter(Boolean)
+    .filter((row) => {
+      if (seen.has(row.activityId)) return false;
+      seen.add(row.activityId);
+      return true;
+    });
   return {
     windows: rawWindows.map(sanitizeWindow).filter(Boolean),
     latePenalty: {
       enabled: Boolean(late.enabled),
       percent: clampPercent(late.percent, defaults.latePenalty.percent),
     },
-    junior: {
-      enabled: Boolean(junior.enabled),
-      percent: clampPercent(junior.percent, defaults.junior.percent),
-    },
+    groups: sanitizeGroups(src),
+    activityDiscounts,
   };
 }
 
@@ -103,10 +154,57 @@ function applyPenalty(base, percent) {
   return { amount, payable: base + amount };
 }
 
+function memberTypeCategory(member, category) {
+  const typeCategory = String(
+    member?.MemberType?.category || member?.category || member?.memberType?.category || ''
+  ).toLowerCase();
+  if (GROUP_KEYS.includes(typeCategory)) return typeCategory;
+  const hay = String(category || '').toLowerCase();
+  if (hay.includes('junior')) return 'junior';
+  if (hay.includes('student')) return 'student';
+  if (hay.includes('official')) return 'official';
+  return null;
+}
+
 function isJuniorAthlete(member, category) {
-  const typeCategory = member?.MemberType?.category || member?.category || member?.memberType?.category;
-  if (String(typeCategory || '').toLowerCase() === 'junior') return true;
-  return /junior/i.test(String(category || ''));
+  return memberTypeCategory(member, category) === 'junior';
+}
+
+function memberActivityIds(member) {
+  const ids = new Set();
+  if (member?.developmentActivityId) ids.add(String(member.developmentActivityId));
+  const many = member?.developmentActivities || member?.DevelopmentActivities || [];
+  for (const row of many) {
+    if (row?.id) ids.add(String(row.id));
+    if (row?.developmentActivityId) ids.add(String(row.developmentActivityId));
+  }
+  return ids;
+}
+
+function resolveAudienceDiscount(schedule, { member, category, isJunior } = {}) {
+  const matches = [];
+  const typeKey = isJunior && !memberTypeCategory(member, category)
+    ? 'junior'
+    : memberTypeCategory(member, category);
+  if (typeKey && schedule.groups?.[typeKey]?.enabled && schedule.groups[typeKey].percent > 0) {
+    matches.push({
+      key: typeKey,
+      label: GROUP_LABELS[typeKey],
+      percent: schedule.groups[typeKey].percent,
+    });
+  }
+  const activityIds = memberActivityIds(member);
+  for (const row of schedule.activityDiscounts || []) {
+    if (!row.enabled || row.percent <= 0) continue;
+    if (!activityIds.has(String(row.activityId))) continue;
+    matches.push({
+      key: `activity:${row.activityId}`,
+      label: 'Хөтөлбөр',
+      percent: row.percent,
+    });
+  }
+  if (!matches.length) return null;
+  return matches.sort((a, b) => b.percent - a.percent || a.key.localeCompare(b.key))[0];
 }
 
 function sortedWindows(windows = []) {
@@ -171,7 +269,8 @@ function resolveFeeWindow(competition = {}, now = new Date()) {
   };
 }
 
-function quoteCompetitionFee(competition = {}, { now = new Date(), isJunior = false } = {}) {
+function quoteCompetitionFee(competition = {}, opts = {}) {
+  const now = opts.now || new Date();
   const baseFee = Math.max(0, Math.round(Number(competition.fee) || 0));
   const schedule = sanitizeFeeSchedule(competition.feeSchedule);
   const window = resolveFeeWindow(competition, now);
@@ -198,13 +297,13 @@ function quoteCompetitionFee(competition = {}, { now = new Date(), isJunior = fa
     payable = next.payable;
   }
 
-  const juniorApplies = Boolean(isJunior && schedule.junior.enabled && schedule.junior.percent > 0);
-  if (juniorApplies) {
-    const next = applyDiscount(payable, schedule.junior.percent);
+  const audience = resolveAudienceDiscount(schedule, opts);
+  if (audience) {
+    const next = applyDiscount(payable, audience.percent);
     adjustments.push({
-      key: 'junior',
-      label: `Junior −${schedule.junior.percent}%`,
-      percent: -schedule.junior.percent,
+      key: audience.key,
+      label: `${audience.label} −${audience.percent}%`,
+      percent: -audience.percent,
       amount: -next.amount,
     });
     payable = next.payable;
@@ -216,7 +315,8 @@ function quoteCompetitionFee(competition = {}, { now = new Date(), isJunior = fa
     window: window.key,
     windowLabel: window.label,
     until: window.until || null,
-    isJunior: juniorApplies,
+    isJunior: audience?.key === 'junior',
+    audience: audience ? audience.key : null,
     adjustments,
     schedule,
   };
@@ -225,14 +325,9 @@ function quoteCompetitionFee(competition = {}, { now = new Date(), isJunior = fa
 function previewFeeSchedule(competition = {}) {
   const baseFee = Math.max(0, Math.round(Number(competition.fee) || 0));
   const schedule = sanitizeFeeSchedule(competition.feeSchedule);
-  const withJunior = (fee) => (
-    schedule.junior.enabled
-      ? applyDiscount(fee, schedule.junior.percent).payable
-      : fee
-  );
   const windows = schedule.windows.map((window) => {
     const fee = window.enabled ? applyDiscount(baseFee, window.percent).payable : baseFee;
-    return { id: window.id, fee, juniorFee: withJunior(fee) };
+    return { id: window.id, fee };
   });
   const lateFee = schedule.latePenalty.enabled
     ? applyPenalty(baseFee, schedule.latePenalty.percent).payable
@@ -240,7 +335,7 @@ function previewFeeSchedule(competition = {}) {
   return {
     baseFee,
     windows,
-    late: { fee: lateFee, juniorFee: withJunior(lateFee) },
+    late: { fee: lateFee },
   };
 }
 
@@ -248,16 +343,17 @@ function chargeableFee(competition, member, { category, quotedFee } = {}) {
   if (quotedFee != null && Number.isFinite(Number(quotedFee))) {
     return Math.max(0, Math.round(Number(quotedFee)));
   }
-  return quoteCompetitionFee(competition, {
-    isJunior: isJuniorAthlete(member, category),
-  }).payableFee;
+  return quoteCompetitionFee(competition, { member, category }).payableFee;
 }
 
 module.exports = {
+  GROUP_KEYS,
+  GROUP_LABELS,
   emptyFeeSchedule,
   emptyFeeWindow,
   sanitizeFeeSchedule,
   isJuniorAthlete,
+  memberTypeCategory,
   resolveFeeWindow,
   quoteCompetitionFee,
   previewFeeSchedule,

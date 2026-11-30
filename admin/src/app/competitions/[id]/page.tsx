@@ -29,7 +29,7 @@ import { DataTable, FilterField, StatusBadge, TableEmpty, useClientTable } from 
 import { FieldSelect } from "@/components/field-select";
 import { DatePicker } from "@/components/date-picker";
 import { cn } from "@/lib/utils";
-import { emptyFeeSchedule, parseFeeSchedule, FeeScheduleEditor, type FeeSchedule } from "@/components/fee-schedule-editor";
+import { emptyFeeSchedule, parseFeeSchedule, FeeScheduleEditor, type FeeSchedule, type ActivityOption } from "@/components/fee-schedule-editor";
 
 type Division = { id: string; abbreviation: string; name: string };
 type MatchType = { id: string; name: string };
@@ -150,6 +150,7 @@ export default function CompetitionDetailPage() {
   const [divisions, setDivisions] = useState<Division[]>([]);
   const [matchTypes, setMatchTypes] = useState<MatchType[]>([]);
   const [levels, setLevels] = useState<CompetitionLevel[]>([]);
+  const [activities, setActivities] = useState<ActivityOption[]>([]);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [joined, setJoined] = useState(0);
   const [published, setPublished] = useState(false);
@@ -161,7 +162,7 @@ export default function CompetitionDetailPage() {
   const load = useCallback(async () => {
     const [compRes, lookupRes, regRes] = await Promise.all([
       api<{ competition: CompetitionForm & { joined?: number; matchTypeId?: string; published?: boolean; competitionLevelId?: string } }>(`/api/admin/competitions/${id}`),
-      api<{ divisions: Division[]; matchTypes: MatchType[]; competitionLevels?: CompetitionLevel[] }>("/api/admin/lookups"),
+      api<{ divisions: Division[]; matchTypes: MatchType[]; competitionLevels?: CompetitionLevel[]; activities?: ActivityOption[] }>("/api/admin/lookups"),
       api<{ registrations: Registration[] }>(`/api/admin/competitions/${id}/registrations`),
     ]);
     const c = compRes.competition;
@@ -212,6 +213,7 @@ export default function CompetitionDetailPage() {
     setDivisions(lookupRes.divisions);
     setMatchTypes(lookupRes.matchTypes);
     setLevels(lookupRes.competitionLevels || []);
+    setActivities((lookupRes.activities || []).map((item) => ({ id: item.id, name: item.name })));
     setRegistrations(regRes.registrations);
     setLoading(false);
   }, [id]);
@@ -711,6 +713,7 @@ export default function CompetitionDetailPage() {
               <FeeScheduleEditor
                 fee={form.fee}
                 closeAt={form.registrationCloseAt}
+                activities={activities}
                 value={form.feeSchedule}
                 onChange={(feeSchedule) => setForm({ ...form, feeSchedule })}
               />

@@ -3,7 +3,7 @@ const { clubTime } = require('../domain/club');
 const { resolveMemberNames } = require('../domain/names');
 const { normalizeMemberTypeIds } = require('../domain/notices');
 const { memberRoleSlug, matchPermissionForCompetition } = require('../rbac/catalog');
-const { quoteCompetitionFee, isJuniorAthlete, sanitizeFeeSchedule } = require('../domain/fees');
+const { quoteCompetitionFee, sanitizeFeeSchedule } = require('../domain/fees');
 const { permissionsForMember, memberHasPermission } = require('../services/rbacService');
 
 function publicUrl(req, path) {
@@ -201,7 +201,9 @@ function serializeCompetition(competition, req, extra = {}) {
   const subtitle = matchTypes.map((t) => t.name).filter(Boolean).join(' · ') || competition.subtitle || '';
   const levelFields = serializeCompetitionLevel(competition, extra);
   const feeQuote = extra.feeQuote || quoteCompetitionFee(competition, {
-    isJunior: extra.isJunior ?? isJuniorAthlete(extra.member),
+    member: extra.member,
+    category: extra.category,
+    isJunior: extra.isJunior,
   });
 
   return {

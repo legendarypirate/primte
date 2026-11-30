@@ -16,11 +16,26 @@ export type FeeWindow = {
   until: string;
 };
 
+export type FeeGroup = { enabled: boolean; percent: number };
+
+export type ActivityDiscount = {
+  activityId: string;
+  enabled: boolean;
+  percent: number;
+};
+
 export type FeeSchedule = {
   windows: FeeWindow[];
   latePenalty: { enabled: boolean; percent: number };
-  junior: { enabled: boolean; percent: number };
+  groups: {
+    junior: FeeGroup;
+    student: FeeGroup;
+    official: FeeGroup;
+  };
+  activityDiscounts: ActivityDiscount[];
 };
+
+export type ActivityOption = { id: string; name: string };
 
 function windowId() {
   return `w_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -36,13 +51,22 @@ function defaultWindow(overrides: Partial<FeeWindow> = {}): FeeWindow {
   };
 }
 
+function emptyGroup(percent = 0): FeeGroup {
+  return { enabled: false, percent };
+}
+
 export const emptyFeeSchedule = (): FeeSchedule => ({
   windows: [
     defaultWindow({ id: "earlyBird", label: "Early bird", enabled: false, percent: 30, until: "" }),
     defaultWindow({ id: "standard", label: "Энгийн бүртгэл", enabled: false, percent: 15, until: "" }),
   ],
   latePenalty: { enabled: false, percent: 10 },
-  junior: { enabled: false, percent: 20 },
+  groups: {
+    junior: emptyGroup(10),
+    student: emptyGroup(0),
+    official: emptyGroup(0),
+  },
+  activityDiscounts: [],
 });
 
 function toNum(value: unknown, fallback = 0) {
@@ -68,9 +92,17 @@ function parseWindow(row: Partial<FeeWindow> | Record<string, unknown>, index: n
   };
 }
 
+function parseGroup(row: Partial<FeeGroup> | undefined, fallback: number): FeeGroup {
+  return {
+    enabled: Boolean(row?.enabled),
+    percent: toNum(row?.percent, fallback),
+  };
+}
+
 export function parseFeeSchedule(raw?: Partial<FeeSchedule> & {
   earlyBird?: Partial<FeeWindow>;
   standard?: Partial<FeeWindow>;
+  junior?: Partial<FeeGroup>;
 } | null): FeeSchedule {
   const next = emptyFeeSchedule();
   if (!raw || typeof raw !== "object") return next;
@@ -88,11 +120,19 @@ export function parseFeeSchedule(raw?: Partial<FeeSchedule> & {
       percent: toNum(raw.latePenalty.percent, 10),
     };
   }
-  if (raw.junior) {
-    next.junior = {
-      enabled: Boolean(raw.junior.enabled),
-      percent: toNum(raw.junior.percent, 20),
-    };
+  next.groups = {
+    junior: parseGroup(raw.groups?.junior || raw.junior, 10),
+    student: parseGroup(raw.groups?.student, 0),
+    official: parseGroup(raw.groups?.official, 0),
+  };
+  if (Array.isArray(raw.activityDiscounts)) {
+    next.activityDiscounts = raw.activityDiscounts
+      .map((row) => ({
+        activityId: String(row.activityId || ""),
+        enabled: row.enabled !== false,
+        percent: toNum(row.percent, 0),
+      }))
+      .filter((row) => row.activityId);
   }
   return next;
 }
@@ -137,25 +177,38 @@ function Amount({ label, value, muted }: { label: string; value: number; muted?:
   );
 }
 
+const GROUP_ROWS: Array<{ key: keyof FeeSchedule["groups"]; label: string; hint: string }> = [
+  { key: "junior", label: "Junior", hint: "Junior гишүүн эсвэл Junior категори" },
+  { key: "student", label: "Student", hint: "Student member" },
+  { key: "official", label: "Official", hint: "Official L1–L3 гишүүн" },
+];
+
 export function FeeScheduleEditor({
   fee,
   closeAt,
+  activities = [],
   value,
   onChange,
 }: {
   fee: number;
   closeAt?: string;
+  activities?: ActivityOption[];
   value: FeeSchedule;
   onChange: (next: FeeSchedule) => void;
 }) {
-  const juniorOf = (amount: number) => (
-    value.junior.enabled ? discount(amount, value.junior.percent) : amount
-  );
   const lateFee = penalty(fee, value.latePenalty.percent);
+  const selectedActivityIds = new Set(value.activityDiscounts.map((row) => row.activityId));
 
   function patchWindow(index: number, patch: Partial<FeeWindow>) {
     const windows = value.windows.map((row, i) => (i === index ? { ...row, ...patch } : row));
     onChange({ ...value, windows });
+  }
+
+  function patchGroup(key: keyof FeeSchedule["groups"], patch: Partial<FeeGroup>) {
+    onChange({
+      ...value,
+      groups: { ...value.groups, [key]: { ...value.groups[key], ...patch } },
+    });
   }
 
   function addWindow() {
@@ -171,6 +224,25 @@ export function FeeScheduleEditor({
     if (undatedIndex >= 0) windows.splice(undatedIndex, 0, next);
     else windows.push(next);
     onChange({ ...value, windows });
+  }
+
+  function toggleActivity(activityId: string) {
+    const exists = value.activityDiscounts.some((row) => row.activityId === activityId);
+    onChange({
+      ...value,
+      activityDiscounts: exists
+        ? value.activityDiscounts.filter((row) => row.activityId !== activityId)
+        : [...value.activityDiscounts, { activityId, enabled: true, percent: 10 }],
+    });
+  }
+
+  function patchActivity(activityId: string, patch: Partial<ActivityDiscount>) {
+    onChange({
+      ...value,
+      activityDiscounts: value.activityDiscounts.map((row) => (
+        row.activityId === activityId ? { ...row, ...patch } : row
+      )),
+    });
   }
 
   return (
@@ -239,10 +311,7 @@ export function FeeScheduleEditor({
                   ? "Өмнөх цонх дууссанаас бүртгэл хаагдах хүртэл."
                   : "Өмнөх цонх дууссанаас хойш энэ нөхцөл ажиллана."}
             </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Amount label={`${row.percent}% хөнгөлөлттэй`} value={amount} muted={!row.enabled} />
-              <Amount label="Junior-той" value={juniorOf(amount)} muted={!row.enabled || !value.junior.enabled} />
-            </div>
+            <Amount label={`${row.percent}% хөнгөлөлттэй`} value={amount} muted={!row.enabled} />
             {row.enabled && !row.until && index < value.windows.length - 1 && (
               <p className="text-xs text-amber-600">Хүртэл огноогүй цонх нь сүүлд тооцогдоно. Дунд нь байлгах бол огноо заана уу.</p>
             )}
@@ -280,36 +349,91 @@ export function FeeScheduleEditor({
             })}
           />
         </div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Amount label={`+${value.latePenalty.percent}% нэмэгдэлтэй`} value={lateFee} muted={!value.latePenalty.enabled} />
-          <Amount label="Junior-той" value={juniorOf(lateFee)} muted={!value.latePenalty.enabled || !value.junior.enabled} />
+        <Amount label={`+${value.latePenalty.percent}% нэмэгдэлтэй`} value={lateFee} muted={!value.latePenalty.enabled} />
+      </div>
+
+      <div className="rounded-xl border p-4 space-y-4">
+        <div>
+          <div className="font-medium">Гишүүний хөнгөлөлт</div>
+          <p className="text-xs text-muted-foreground">
+            Цонхны дүн дээр нэмж тооцно. Junior, student, official тус бүр өөр хувьтай байж болно.
+          </p>
+        </div>
+        <div className="space-y-3">
+          {GROUP_ROWS.map((row) => {
+            const group = value.groups[row.key];
+            return (
+              <div key={row.key} className={cn("grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_7rem_auto] sm:items-end", group.enabled && "border-emerald-500/40 bg-emerald-500/5")}>
+                <div>
+                  <div className="font-medium">{row.label}</div>
+                  <p className="text-xs text-muted-foreground">{row.hint}</p>
+                </div>
+                <div className="space-y-1">
+                  <Label>Хөнгөлөлт (%)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={group.percent}
+                    onChange={(e) => patchGroup(row.key, { percent: Number(e.target.value) })}
+                  />
+                </div>
+                <Toggle checked={group.enabled} onChange={(enabled) => patchGroup(row.key, { enabled })} />
+              </div>
+            );
+          })}
         </div>
       </div>
 
-      <div className={cn("rounded-xl border p-4 space-y-4", value.junior.enabled ? "border-emerald-500/40 bg-emerald-500/5" : "border-border")}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="font-medium">Junior хөнгөлөлт</div>
-            <p className="text-xs text-muted-foreground">Junior гишүүн эсвэл Junior категори дээр нэмэлт хөнгөлөлт</p>
-          </div>
-          <Toggle
-            checked={value.junior.enabled}
-            onChange={(enabled) => onChange({ ...value, junior: { ...value.junior, enabled } })}
-          />
+      <div className="rounded-xl border p-4 space-y-4">
+        <div>
+          <div className="font-medium">Хөтөлбөрийн хөнгөлөлт</div>
+          <p className="text-xs text-muted-foreground">
+            Хөгжлийн хөтөлбөрөөс сонгоно. Тухайн хөтөлбөртэй гишүүнд энэ хувь тооцогдоно. Гишүүний хөнгөлөлттэй давхарвал илүү өндөр хувийг авна.
+          </p>
         </div>
-        <div className="space-y-1 max-w-xs">
-          <Label>Хөнгөлөлт (%)</Label>
-          <Input
-            type="number"
-            min={0}
-            max={100}
-            value={value.junior.percent}
-            onChange={(e) => onChange({
-              ...value,
-              junior: { ...value.junior, percent: Number(e.target.value) },
+        {activities.length ? (
+          <div className="flex flex-wrap gap-2">
+            {activities.map((activity) => {
+              const selected = selectedActivityIds.has(activity.id);
+              return (
+                <Button
+                  key={activity.id}
+                  type="button"
+                  size="sm"
+                  variant={selected ? "default" : "outline"}
+                  onClick={() => toggleActivity(activity.id)}
+                >
+                  {activity.name}
+                </Button>
+              );
             })}
-          />
-        </div>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">Хөтөлбөр алга. Эхлээд /activities дээр нэмнэ үү.</p>
+        )}
+        {value.activityDiscounts.map((row) => {
+          const activity = activities.find((item) => item.id === row.activityId);
+          return (
+            <div key={row.activityId} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_7rem_auto] sm:items-end">
+              <div>
+                <div className="font-medium">{activity?.name || "Хөтөлбөр"}</div>
+                <p className="text-xs text-muted-foreground">Сонгосон гишүүдийн хөтөлбөр</p>
+              </div>
+              <div className="space-y-1">
+                <Label>Хөнгөлөлт (%)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={row.percent}
+                  onChange={(e) => patchActivity(row.activityId, { percent: Number(e.target.value) })}
+                />
+              </div>
+              <IconActionButton action="delete" onClick={() => toggleActivity(row.activityId)} />
+            </div>
+          );
+        })}
       </div>
     </div>
   );
