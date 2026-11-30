@@ -100,16 +100,17 @@ function formatDateTime(value) {
 }
 
 function dateRangeLabel(start, end) {
-  if (!start) return '';
-  if (!end || end === start) return formatDate(start);
+  if (!start && !end) return '';
+  if (!end || end === start) return formatDate(start || end);
   const s = new Date(start);
   const e = new Date(end);
-  if (s.getFullYear() === e.getFullYear() && s.getMonth() === e.getMonth()) {
-    const y = s.getFullYear();
-    const m = String(s.getMonth() + 1).padStart(2, '0');
-    return `${y}.${m}.${String(s.getDate()).padStart(2, '0')} – ${String(e.getDate()).padStart(2, '0')}`;
+  const [from, to] = s.getTime() <= e.getTime() ? [s, e] : [e, s];
+  if (from.getFullYear() === to.getFullYear() && from.getMonth() === to.getMonth()) {
+    const y = from.getFullYear();
+    const m = String(from.getMonth() + 1).padStart(2, '0');
+    return `${y}.${m}.${String(from.getDate()).padStart(2, '0')} – ${String(to.getDate()).padStart(2, '0')}`;
   }
-  return `${formatDate(start)} – ${formatDate(end)}`;
+  return `${formatDate(from)} – ${formatDate(to)}`;
 }
 
 function buildCompetitionFacts(competition) {
@@ -156,14 +157,8 @@ function competitionMatchTypeIds(competition = {}) {
 
 function serializeCompetition(competition, req, extra = {}) {
   const registration = extra.registration || null;
-  const regStatus = registration?.status;
   const isRegistered = Boolean(extra.registered || registration);
-  let status = competition.status;
-  if (isRegistered) {
-    if (regStatus === 'waitlist' || regStatus === 'pending') status = 'waitlist';
-    else if (regStatus === 'confirmed' || regStatus === 'paid') status = 'registered';
-    else status = 'registered';
-  }
+  const status = competition.status || 'upcoming';
 
   const matchTypeIds = competitionMatchTypeIds(competition);
   const matchTypes = extra.matchTypes

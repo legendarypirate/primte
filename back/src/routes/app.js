@@ -206,9 +206,6 @@ router.post('/competitions/:id/register', async (req, res) => {
     include: [{ model: MatchType, required: false }],
   });
   if (!competition) return res.status(404).json({ message: 'Тэмцээн олдсонгүй.' });
-  if (competition.status === 'upcoming') {
-    return res.status(400).json({ message: 'Бүртгэл хараахан нээгдээгүй.' });
-  }
   if (competition.status === 'past') {
     return res.status(400).json({ message: 'Бүртгэл хаагдсан.' });
   }
