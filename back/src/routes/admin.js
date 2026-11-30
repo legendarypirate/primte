@@ -158,6 +158,63 @@ function pick(body, keys) {
 
 const COMPETITION_DATE_FIELDS = ['eventDate', 'eventEndDate', 'registrationOpenAt', 'registrationCloseAt'];
 
+function stageNameOf(stages, number) {
+  const stage = (stages || []).find((row) => Number(row.number) === Number(number));
+  return (stage && String(stage.name || '').trim()) || `Stage ${number}`;
+}
+
+function scheduleFromSquads(squads, stages) {
+  const byDate = new Map();
+  for (const squad of squads || []) {
+    const key = String(squad.date || '');
+    const rows = byDate.get(key) || [];
+    rows.push(squad);
+    byDate.set(key, rows);
+  }
+  const keys = [...byDate.keys()].sort((a, b) => {
+    if (!a) return 1;
+    if (!b) return -1;
+    return a.localeCompare(b);
+  });
+  return keys.map((date) => {
+    const rows = byDate.get(date) || [];
+    const stageNumbers = [...new Set(rows.flatMap((row) => row.stageNumbers || []))].sort((a, b) => a - b);
+    return {
+      day: rows.find((row) => row.dayLabel)?.dayLabel || '',
+      date,
+      squads: rows.map((row) => row.label).join(', '),
+      stages: stageNumbers.map((n) => stageNameOf(stages, n)).join(', '),
+    };
+  });
+}
+
+function sanitizeSquads(squads, stages) {
+  const validNumbers = new Set((stages || []).map((row) => Number(row.number)).filter((n) => n > 0));
+  const cleaned = (Array.isArray(squads) ? squads : [])
+    .filter((row) => row && String(row.label || '').trim())
+    .map((row) => {
+      const stageNumbers = [...new Set((Array.isArray(row.stageNumbers) ? row.stageNumbers : [])
+        .map((n) => Number(n))
+        .filter((n) => n > 0 && (!validNumbers.size || validNumbers.has(n))))]
+        .sort((a, b) => a - b);
+      return {
+        label: String(row.label || '').trim(),
+        dayLabel: String(row.dayLabel || '').trim(),
+        date: String(row.date || '').trim(),
+        timeStart: String(row.timeStart || '').trim(),
+        timeEnd: String(row.timeEnd || '').trim(),
+        finalDayStart: String(row.finalDayStart || '').trim(),
+        finalDayEnd: String(row.finalDayEnd || '').trim(),
+        stageNumbers,
+      };
+    });
+  const uniqueDates = [...new Set(cleaned.map((row) => row.date).filter(Boolean))].sort();
+  return cleaned.map((row) => ({
+    ...row,
+    dayLabel: row.date ? `Day ${uniqueDates.indexOf(row.date) + 1}` : row.dayLabel,
+  }));
+}
+
 function sanitizeCompetitionInput(body) {
   const out = pick(body || {}, COMPETITION_FIELDS);
   for (const key of COMPETITION_DATE_FIELDS) {
@@ -178,9 +235,6 @@ function sanitizeCompetitionInput(body) {
   }
   if (out.competitionLevelId === '') out.competitionLevelId = null;
   if ('feeSchedule' in out) out.feeSchedule = sanitizeFeeSchedule(out.feeSchedule);
-  if (Array.isArray(out.squads)) {
-    out.squads = out.squads.filter((s) => s && String(s.label || '').trim());
-  }
   if (Array.isArray(out.stages)) {
     out.stages = out.stages
       .filter((row) => row && typeof row === 'object')
@@ -191,6 +245,10 @@ function sanitizeCompetitionInput(body) {
       }));
     out.stageCount = out.stages.length;
     out.minShots = out.stages.reduce((sum, row) => sum + (Number(row.minShots) || 0), 0);
+  }
+  if (Array.isArray(out.squads)) {
+    out.squads = sanitizeSquads(out.squads, out.stages);
+    out.schedule = scheduleFromSquads(out.squads, out.stages || []);
   }
   return out;
 }

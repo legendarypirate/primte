@@ -268,26 +268,58 @@ function serializeCompetition(competition, req, extra = {}) {
   };
 }
 
+function squadStageNames(competition, stageNumbers) {
+  const stages = Array.isArray(competition?.stages) ? competition.stages : [];
+  const byNumber = new Map(stages.map((row) => [Number(row.number), row]));
+  return (Array.isArray(stageNumbers) ? stageNumbers : [])
+    .map((n) => Number(n))
+    .filter((n) => n > 0)
+    .map((n) => {
+      const stage = byNumber.get(n);
+      return (stage && String(stage.name || '').trim()) || `Stage ${n}`;
+    });
+}
+
+function decorateCompetitionSquad(competition, row, index) {
+  const stageNumbers = [...new Set((Array.isArray(row?.stageNumbers) ? row.stageNumbers : [])
+    .map((n) => Number(n))
+    .filter((n) => n > 0))];
+  return {
+    label: String(row?.label || '').trim() || `SQ${index + 1}`,
+    dayLabel: String(row?.dayLabel || '').trim(),
+    date: String(row?.date || '').trim(),
+    timeStart: String(row?.timeStart || '').trim(),
+    timeEnd: String(row?.timeEnd || '').trim(),
+    finalDayStart: String(row?.finalDayStart || '').trim(),
+    finalDayEnd: String(row?.finalDayEnd || '').trim(),
+    stageNumbers,
+    stageNames: squadStageNames(competition, stageNumbers),
+  };
+}
+
 function effectiveCompetitionSquads(competition) {
   const rows = Array.isArray(competition?.squads) ? competition.squads : [];
   const named = rows
-    .map((row, index) => {
-      if (!row || typeof row !== 'object') return null;
-      const label = String(row.label || '').trim() || `SQ${index + 1}`;
-      return { ...row, label };
-    })
+    .map((row, index) => (row && typeof row === 'object' ? decorateCompetitionSquad(competition, row, index) : null))
     .filter(Boolean);
   if (named.length) return named;
   const count = Math.min(12, Math.max(1, Number(competition?.squadsPerShift) || 3));
-  return Array.from({ length: count }, (_, index) => ({
-    label: `SQ${index + 1}`,
-    dayLabel: '',
-    date: '',
-    timeStart: '',
-    timeEnd: '',
-    finalDayStart: '',
-    finalDayEnd: '',
-  }));
+  const stages = Array.isArray(competition?.stages) ? competition.stages : [];
+  const stageNumbers = stages.map((row) => Number(row.number)).filter((n) => n > 0);
+  return Array.from({ length: count }, (_, index) => decorateCompetitionSquad(
+    competition,
+    {
+      label: `SQ${index + 1}`,
+      dayLabel: '',
+      date: '',
+      timeStart: '',
+      timeEnd: '',
+      finalDayStart: '',
+      finalDayEnd: '',
+      stageNumbers,
+    },
+    index
+  ));
 }
 
 function resolveSquadLabel(competition, squadLabel) {
