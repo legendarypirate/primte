@@ -1,7 +1,19 @@
+function emptyFeeWindow(overrides = {}) {
+  return {
+    id: overrides.id || 'window-1',
+    label: overrides.label || 'Цонх',
+    enabled: Boolean(overrides.enabled),
+    percent: overrides.percent ?? 0,
+    until: overrides.until ?? null,
+  };
+}
+
 function emptyFeeSchedule() {
   return {
-    earlyBird: { enabled: false, percent: 30, until: null },
-    standard: { enabled: false, percent: 15 },
+    windows: [
+      emptyFeeWindow({ id: 'earlyBird', label: 'Early bird', percent: 30 }),
+      emptyFeeWindow({ id: 'standard', label: 'Энгийн бүртгэл', percent: 15 }),
+    ],
     latePenalty: { enabled: false, percent: 10 },
     junior: { enabled: false, percent: 20 },
   };
@@ -25,23 +37,51 @@ function dateOrNull(value) {
   return parseWhen(raw) ? raw : null;
 }
 
+function sanitizeWindow(row, index) {
+  if (!row || typeof row !== 'object') return null;
+  const id = String(row.id || '').trim() || `window-${index + 1}`;
+  const label = String(row.label || '').trim() || `Цонх ${index + 1}`;
+  return {
+    id,
+    label,
+    enabled: Boolean(row.enabled),
+    percent: clampPercent(row.percent, 0),
+    until: dateOrNull(row.until),
+  };
+}
+
+function migrateLegacyWindows(src) {
+  const windows = [];
+  if (src.earlyBird && typeof src.earlyBird === 'object') {
+    windows.push(sanitizeWindow({
+      id: src.earlyBird.id || 'earlyBird',
+      label: src.earlyBird.label || 'Early bird',
+      enabled: src.earlyBird.enabled,
+      percent: src.earlyBird.percent,
+      until: src.earlyBird.until,
+    }, 0));
+  }
+  if (src.standard && typeof src.standard === 'object') {
+    windows.push(sanitizeWindow({
+      id: src.standard.id || 'standard',
+      label: src.standard.label || 'Энгийн бүртгэл',
+      enabled: src.standard.enabled,
+      percent: src.standard.percent,
+      until: src.standard.until,
+    }, windows.length));
+  }
+  return windows.filter(Boolean);
+}
+
 function sanitizeFeeSchedule(input) {
   const src = input && typeof input === 'object' ? input : {};
   const defaults = emptyFeeSchedule();
-  const early = src.earlyBird && typeof src.earlyBird === 'object' ? src.earlyBird : {};
-  const standard = src.standard && typeof src.standard === 'object' ? src.standard : {};
   const late = src.latePenalty && typeof src.latePenalty === 'object' ? src.latePenalty : {};
   const junior = src.junior && typeof src.junior === 'object' ? src.junior : {};
+  const hasWindows = Array.isArray(src.windows);
+  const rawWindows = hasWindows ? src.windows : migrateLegacyWindows(src);
   return {
-    earlyBird: {
-      enabled: Boolean(early.enabled),
-      percent: clampPercent(early.percent, defaults.earlyBird.percent),
-      until: dateOrNull(early.until),
-    },
-    standard: {
-      enabled: Boolean(standard.enabled),
-      percent: clampPercent(standard.percent, defaults.standard.percent),
-    },
+    windows: rawWindows.map(sanitizeWindow).filter(Boolean),
     latePenalty: {
       enabled: Boolean(late.enabled),
       percent: clampPercent(late.percent, defaults.latePenalty.percent),
@@ -69,22 +109,24 @@ function isJuniorAthlete(member, category) {
   return /junior/i.test(String(category || ''));
 }
 
+function sortedWindows(windows = []) {
+  return windows
+    .map((window, index) => ({ window, index, untilDate: parseWhen(window.until) }))
+    .sort((a, b) => {
+      if (!a.untilDate && !b.untilDate) return a.index - b.index;
+      if (!a.untilDate) return 1;
+      if (!b.untilDate) return -1;
+      const diff = a.untilDate.getTime() - b.untilDate.getTime();
+      return diff !== 0 ? diff : a.index - b.index;
+    })
+    .map((item) => item.window);
+}
+
 function resolveFeeWindow(competition = {}, now = new Date()) {
   const schedule = sanitizeFeeSchedule(competition.feeSchedule);
   const closeAt = parseWhen(competition.registrationCloseAt);
-  const earlyUntil = parseWhen(schedule.earlyBird.until);
   const t = now.getTime();
   const afterClose = Boolean(closeAt && t > closeAt.getTime());
-
-  if (schedule.earlyBird.enabled && earlyUntil && t <= earlyUntil.getTime()) {
-    return {
-      key: 'earlyBird',
-      label: 'Early bird',
-      kind: 'discount',
-      percent: schedule.earlyBird.percent,
-      until: schedule.earlyBird.until,
-    };
-  }
 
   if (afterClose && schedule.latePenalty.enabled) {
     return {
@@ -96,12 +138,26 @@ function resolveFeeWindow(competition = {}, now = new Date()) {
     };
   }
 
-  if (schedule.standard.enabled) {
+  const active = sortedWindows(schedule.windows.filter((window) => window.enabled));
+  for (const window of active) {
+    const untilDate = parseWhen(window.until);
+    if (untilDate) {
+      if (t <= untilDate.getTime()) {
+        return {
+          key: window.id,
+          label: window.label,
+          kind: 'discount',
+          percent: window.percent,
+          until: window.until,
+        };
+      }
+      continue;
+    }
     return {
-      key: 'standard',
-      label: 'Энгийн бүртгэл',
+      key: window.id,
+      label: window.label,
       kind: 'discount',
-      percent: schedule.standard.percent,
+      percent: window.percent,
       until: competition.registrationCloseAt || null,
     };
   }
@@ -174,19 +230,16 @@ function previewFeeSchedule(competition = {}) {
       ? applyDiscount(fee, schedule.junior.percent).payable
       : fee
   );
-  const earlyFee = schedule.earlyBird.enabled
-    ? applyDiscount(baseFee, schedule.earlyBird.percent).payable
-    : baseFee;
-  const standardFee = schedule.standard.enabled
-    ? applyDiscount(baseFee, schedule.standard.percent).payable
-    : baseFee;
+  const windows = schedule.windows.map((window) => {
+    const fee = window.enabled ? applyDiscount(baseFee, window.percent).payable : baseFee;
+    return { id: window.id, fee, juniorFee: withJunior(fee) };
+  });
   const lateFee = schedule.latePenalty.enabled
     ? applyPenalty(baseFee, schedule.latePenalty.percent).payable
     : baseFee;
   return {
     baseFee,
-    earlyBird: { fee: earlyFee, juniorFee: withJunior(earlyFee) },
-    standard: { fee: standardFee, juniorFee: withJunior(standardFee) },
+    windows,
     late: { fee: lateFee, juniorFee: withJunior(lateFee) },
   };
 }
@@ -202,6 +255,7 @@ function chargeableFee(competition, member, { category, quotedFee } = {}) {
 
 module.exports = {
   emptyFeeSchedule,
+  emptyFeeWindow,
   sanitizeFeeSchedule,
   isJuniorAthlete,
   resolveFeeWindow,

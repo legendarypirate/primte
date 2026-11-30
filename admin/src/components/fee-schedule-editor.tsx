@@ -1,20 +1,46 @@
 "use client";
 
+import { Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { IconActionButton } from "@/components/icon-action-button";
 import { tugrik } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+export type FeeWindow = {
+  id: string;
+  label: string;
+  enabled: boolean;
+  percent: number;
+  until: string;
+};
+
 export type FeeSchedule = {
-  earlyBird: { enabled: boolean; percent: number; until: string };
-  standard: { enabled: boolean; percent: number };
+  windows: FeeWindow[];
   latePenalty: { enabled: boolean; percent: number };
   junior: { enabled: boolean; percent: number };
 };
 
+function windowId() {
+  return `w_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function defaultWindow(overrides: Partial<FeeWindow> = {}): FeeWindow {
+  return {
+    id: overrides.id || windowId(),
+    label: overrides.label || "Шинэ цонх",
+    enabled: overrides.enabled ?? true,
+    percent: overrides.percent ?? 10,
+    until: overrides.until || "",
+  };
+}
+
 export const emptyFeeSchedule = (): FeeSchedule => ({
-  earlyBird: { enabled: false, percent: 30, until: "" },
-  standard: { enabled: false, percent: 15 },
+  windows: [
+    defaultWindow({ id: "earlyBird", label: "Early bird", enabled: false, percent: 30, until: "" }),
+    defaultWindow({ id: "standard", label: "Энгийн бүртгэл", enabled: false, percent: 15, until: "" }),
+  ],
   latePenalty: { enabled: false, percent: 10 },
   junior: { enabled: false, percent: 20 },
 });
@@ -32,21 +58,29 @@ function toLocalInput(value?: string | null) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function parseFeeSchedule(raw?: Partial<FeeSchedule> | null): FeeSchedule {
+function parseWindow(row: Partial<FeeWindow> | Record<string, unknown>, index: number): FeeWindow {
+  return {
+    id: String(row.id || `window-${index + 1}`),
+    label: String(row.label || `Цонх ${index + 1}`),
+    enabled: Boolean(row.enabled),
+    percent: toNum(row.percent, 0),
+    until: toLocalInput(typeof row.until === "string" ? row.until : null),
+  };
+}
+
+export function parseFeeSchedule(raw?: Partial<FeeSchedule> & {
+  earlyBird?: Partial<FeeWindow>;
+  standard?: Partial<FeeWindow>;
+} | null): FeeSchedule {
   const next = emptyFeeSchedule();
   if (!raw || typeof raw !== "object") return next;
-  if (raw.earlyBird) {
-    next.earlyBird = {
-      enabled: Boolean(raw.earlyBird.enabled),
-      percent: toNum(raw.earlyBird.percent, 30),
-      until: toLocalInput(raw.earlyBird.until),
-    };
-  }
-  if (raw.standard) {
-    next.standard = {
-      enabled: Boolean(raw.standard.enabled),
-      percent: toNum(raw.standard.percent, 15),
-    };
+  if (Array.isArray(raw.windows)) {
+    next.windows = raw.windows.map((row, index) => parseWindow(row, index));
+  } else {
+    const migrated: FeeWindow[] = [];
+    if (raw.earlyBird) migrated.push(parseWindow({ id: "earlyBird", label: "Early bird", ...raw.earlyBird }, 0));
+    if (raw.standard) migrated.push(parseWindow({ id: "standard", label: "Энгийн бүртгэл", ...raw.standard }, migrated.length));
+    if (migrated.length) next.windows = migrated;
   }
   if (raw.latePenalty) {
     next.latePenalty = {
@@ -114,99 +148,113 @@ export function FeeScheduleEditor({
   value: FeeSchedule;
   onChange: (next: FeeSchedule) => void;
 }) {
-  const earlyFee = discount(fee, value.earlyBird.percent);
-  const standardFee = discount(fee, value.standard.percent);
-  const lateFee = penalty(fee, value.latePenalty.percent);
   const juniorOf = (amount: number) => (
     value.junior.enabled ? discount(amount, value.junior.percent) : amount
   );
+  const lateFee = penalty(fee, value.latePenalty.percent);
+
+  function patchWindow(index: number, patch: Partial<FeeWindow>) {
+    const windows = value.windows.map((row, i) => (i === index ? { ...row, ...patch } : row));
+    onChange({ ...value, windows });
+  }
+
+  function addWindow() {
+    const dated = value.windows.filter((row) => row.until);
+    const lastDated = dated[dated.length - 1];
+    const next = defaultWindow({
+      label: `${value.windows.length + 1}-р шат`,
+      percent: 20,
+      until: lastDated?.until || "",
+    });
+    const undatedIndex = value.windows.findIndex((row) => !row.until);
+    const windows = [...value.windows];
+    if (undatedIndex >= 0) windows.splice(undatedIndex, 0, next);
+    else windows.push(next);
+    onChange({ ...value, windows });
+  }
 
   return (
     <div className="space-y-4 md:col-span-2">
-      <div>
-        <h3 className="font-heading text-lg text-primary">Хураамжийн цонх</h3>
-        <p className="text-sm text-muted-foreground">
-          Early bird, энгийн бүртгэл, хоцорсон пеналти, junior хөнгөлөлтийг нэг тэмцээн дээр тохируулна. Junior нь тухайн цонхны дүн дээр нэмж тооцогдоно.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="font-heading text-lg text-primary">Хураамжийн цонх</h3>
+          <p className="text-sm text-muted-foreground">
+            Хэдэн ч шат нэмж болно. Огноогоор дараална: эрт дуусах нь эхэнд, «хүртэл» хоосон бол бүртгэл хаагдах хүртэл.
+          </p>
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={addWindow}>
+          <Plus className="size-4" /> Цонх нэмэх
+        </Button>
       </div>
 
-      <div className={cn("rounded-xl border p-4 space-y-4", value.earlyBird.enabled ? "border-primary/40 bg-primary/5" : "border-border")}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="font-medium">Early bird</div>
-            <p className="text-xs text-muted-foreground">Энэ хугацаанд бүртгүүлбэл хөнгөлөлт</p>
-          </div>
-          <Toggle
-            checked={value.earlyBird.enabled}
-            onChange={(enabled) => onChange({ ...value, earlyBird: { ...value.earlyBird, enabled } })}
-          />
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label>Хөнгөлөлт (%)</Label>
-            <Input
-              type="number"
-              min={0}
-              max={100}
-              value={value.earlyBird.percent}
-              onChange={(e) => onChange({
-                ...value,
-                earlyBird: { ...value.earlyBird, percent: Number(e.target.value) },
-              })}
-            />
-          </div>
-          <div className="space-y-1">
-            <Label>Хүртэл</Label>
-            <Input
-              type="datetime-local"
-              value={value.earlyBird.until}
-              onChange={(e) => onChange({
-                ...value,
-                earlyBird: { ...value.earlyBird, until: e.target.value },
-              })}
-            />
-          </div>
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Amount label={`${value.earlyBird.percent}% хөнгөлөлттэй`} value={earlyFee} muted={!value.earlyBird.enabled} />
-          <Amount label="Junior-той" value={juniorOf(earlyFee)} muted={!value.earlyBird.enabled || !value.junior.enabled} />
-        </div>
-        {value.earlyBird.enabled && !value.earlyBird.until && (
-          <p className="text-xs text-amber-600">Хүртэл огноогоо заана уу. Хоосон бол early bird ажиллахгүй.</p>
-        )}
-      </div>
-
-      <div className={cn("rounded-xl border p-4 space-y-4", value.standard.enabled ? "border-primary/40 bg-primary/5" : "border-border")}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="font-medium">Энгийн бүртгэл</div>
+      {value.windows.map((row, index) => {
+        const amount = discount(fee, row.percent);
+        const isLastOpen = !row.until;
+        return (
+          <div
+            key={row.id}
+            className={cn("rounded-xl border p-4 space-y-4", row.enabled ? "border-primary/40 bg-primary/5" : "border-border")}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 flex-1 space-y-1">
+                <Label>Нэр</Label>
+                <Input
+                  value={row.label}
+                  onChange={(e) => patchWindow(index, { label: e.target.value })}
+                  placeholder="Early bird, 2-р шат..."
+                />
+              </div>
+              <div className="flex items-center gap-2 pt-5">
+                <Toggle checked={row.enabled} onChange={(enabled) => patchWindow(index, { enabled })} />
+                <IconActionButton
+                  action="delete"
+                  onClick={() => onChange({ ...value, windows: value.windows.filter((_, i) => i !== index) })}
+                />
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label>Хөнгөлөлт (%)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={row.percent}
+                  onChange={(e) => patchWindow(index, { percent: Number(e.target.value) })}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>{isLastOpen ? "Хүртэл (хоосон = бүртгэл хаагдах)" : "Хүртэл"}</Label>
+                <Input
+                  type="datetime-local"
+                  value={row.until}
+                  onChange={(e) => patchWindow(index, { until: e.target.value })}
+                />
+              </div>
+            </div>
             <p className="text-xs text-muted-foreground">
-              Early bird дууссанаас {closeAt ? "бүртгэл хаагдах хүртэл" : "бүртгэл нээлттэй хугацаанд"}
+              {row.until
+                ? "Энэ огноо хүртэл бүртгүүлбэл энэ хөнгөлөлт."
+                : closeAt
+                  ? "Өмнөх цонх дууссанаас бүртгэл хаагдах хүртэл."
+                  : "Өмнөх цонх дууссанаас хойш энэ нөхцөл ажиллана."}
             </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Amount label={`${row.percent}% хөнгөлөлттэй`} value={amount} muted={!row.enabled} />
+              <Amount label="Junior-той" value={juniorOf(amount)} muted={!row.enabled || !value.junior.enabled} />
+            </div>
+            {row.enabled && !row.until && index < value.windows.length - 1 && (
+              <p className="text-xs text-amber-600">Хүртэл огноогүй цонх нь сүүлд тооцогдоно. Дунд нь байлгах бол огноо заана уу.</p>
+            )}
           </div>
-          <Toggle
-            checked={value.standard.enabled}
-            onChange={(enabled) => onChange({ ...value, standard: { ...value.standard, enabled } })}
-          />
-        </div>
-        <div className="space-y-1 max-w-xs">
-          <Label>Хөнгөлөлт (%)</Label>
-          <Input
-            type="number"
-            min={0}
-            max={100}
-            value={value.standard.percent}
-            onChange={(e) => onChange({
-              ...value,
-              standard: { ...value.standard, percent: Number(e.target.value) },
-            })}
-          />
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Amount label={`${value.standard.percent}% хөнгөлөлттэй`} value={standardFee} muted={!value.standard.enabled} />
-          <Amount label="Junior-той" value={juniorOf(standardFee)} muted={!value.standard.enabled || !value.junior.enabled} />
-        </div>
-      </div>
+        );
+      })}
+
+      {!value.windows.length && (
+        <p className="rounded-xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+          Цонх алга. «Цонх нэмэх» дарж early bird, дунд шат, энгийн бүртгэл гэх мэт нэмнэ үү.
+        </p>
+      )}
 
       <div className={cn("rounded-xl border p-4 space-y-4", value.latePenalty.enabled ? "border-amber-500/40 bg-amber-500/5" : "border-border")}>
         <div className="flex flex-wrap items-center justify-between gap-2">
