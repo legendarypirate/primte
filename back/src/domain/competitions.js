@@ -1,0 +1,84 @@
+const { Op } = require('sequelize');
+
+const DEFAULT_COMPETITION_LEVELS = [
+  { name: 'Level I', rank: 1, sortOrder: 1 },
+  { name: 'Level II', rank: 2, sortOrder: 2 },
+  { name: 'Level III', rank: 3, sortOrder: 3 },
+  { name: 'Level IV', rank: 4, sortOrder: 4 },
+  { name: 'Level V', rank: 5, sortOrder: 5 },
+];
+
+function isPublishedCompetition(competition) {
+  return Boolean(competition) && competition.published !== false;
+}
+
+function publicCompetitionWhere(extra = {}) {
+  return {
+    published: { [Op.ne]: false },
+    ...extra,
+  };
+}
+
+function haltIfNotPublic(competition, res) {
+  if (isPublishedCompetition(competition)) return false;
+  res.status(404).json({ message: 'Тэмцээн олдсонгүй.' });
+  return true;
+}
+
+function competitionLookupInclude({ MatchType, CompetitionLevel }) {
+  return [
+    { model: MatchType, required: false },
+    { model: CompetitionLevel, required: false },
+  ];
+}
+
+function inferCompetitionLevelRank(label) {
+  const hay = String(label || '').toLowerCase();
+  if (/level\s*(5|v)\b|5-р\s*түвш/.test(hay)) return 5;
+  if (/level\s*(4|iv)\b|4-р\s*түвш/.test(hay)) return 4;
+  if (/level\s*(3|iii)\b|3-р\s*түвш|3\+\s*түвш/.test(hay)) return 3;
+  if (/level\s*(2|ii)\b|2-р\s*түвш/.test(hay)) return 2;
+  if (/level\s*(1|i)\b|1-р\s*түвш/.test(hay)) return 1;
+  return null;
+}
+
+function matchCompetitionLevel(label, levels = []) {
+  const hay = String(label || '').trim().toLowerCase();
+  if (!hay || !levels.length) return null;
+  const exact = levels.find((row) => String(row.name || '').trim().toLowerCase() === hay);
+  if (exact) return exact;
+  const rank = inferCompetitionLevelRank(label);
+  if (!rank) return null;
+  return levels.find((row) => Number(row.rank) === rank) || null;
+}
+
+async function ensureCompetitionLevels() {
+  const { Competition, CompetitionLevel } = require('../models');
+  const count = await CompetitionLevel.count();
+  if (count === 0) {
+    await CompetitionLevel.bulkCreate(DEFAULT_COMPETITION_LEVELS);
+  }
+  const levels = await CompetitionLevel.findAll({ order: [['rank', 'ASC'], ['sortOrder', 'ASC']] });
+  const unmatched = await Competition.findAll({
+    where: {
+      competitionLevelId: null,
+      level: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] },
+    },
+  });
+  for (const competition of unmatched) {
+    const match = matchCompetitionLevel(competition.level, levels);
+    if (!match) continue;
+    await competition.update({ competitionLevelId: match.id, level: match.name });
+  }
+}
+
+module.exports = {
+  isPublishedCompetition,
+  publicCompetitionWhere,
+  haltIfNotPublic,
+  competitionLookupInclude,
+  inferCompetitionLevelRank,
+  matchCompetitionLevel,
+  ensureCompetitionLevels,
+  DEFAULT_COMPETITION_LEVELS,
+};

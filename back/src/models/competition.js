@@ -15,6 +15,7 @@ const Competition = sequelize.define('Competition', {
   capacity: { type: DataTypes.INTEGER, defaultValue: 50 },
   fee: { type: DataTypes.INTEGER, defaultValue: 0 },
   level: { type: DataTypes.STRING },
+  competitionLevelId: { type: DataTypes.UUID, field: 'competition_level_id' },
   stageCount: { type: DataTypes.INTEGER, defaultValue: 0, field: 'stage_count' },
   minShots: { type: DataTypes.INTEGER, defaultValue: 0, field: 'min_shots' },
   matchTypeId: { type: DataTypes.UUID, field: 'match_type_id' },
@@ -37,6 +38,7 @@ const Competition = sequelize.define('Competition', {
   lateRegistrationNote: { type: DataTypes.TEXT, field: 'late_registration_note' },
   facts: { type: DataTypes.JSONB, defaultValue: [] },
   tags: { type: DataTypes.ARRAY(DataTypes.STRING), defaultValue: [] },
+  published: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
   status: { type: DataTypes.ENUM('upcoming', 'open', 'past'), defaultValue: 'upcoming' },
 });
 

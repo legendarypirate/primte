@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, tugrik } from "@/lib/api";
 import { ActionCell, IconActionButton } from "@/components/icon-action-button";
-import { DataTable, FilterField, TableEmpty, matchesQuery, useClientTable } from "@/components/data-table";
+import { DataTable, FilterField, StatusBadge, TableEmpty, matchesQuery, useClientTable } from "@/components/data-table";
 import { FieldSelect } from "@/components/field-select";
 import { FormDrawer } from "@/components/form-drawer";
 import { DatePicker } from "@/components/date-picker";
@@ -26,16 +26,20 @@ type Competition = {
   capacity: number;
   fee: number;
   status: string;
+  published?: boolean;
   joined?: number;
   level?: string;
   stageCount?: number;
 };
 
-const empty = { title: "", eventDate: "", location: "", capacity: 50, fee: 250000, status: "upcoming" };
+type CompetitionLevel = { id: string; name: string };
+
+const empty = { title: "", eventDate: "", location: "", capacity: 50, fee: 250000, competitionLevelId: "" };
 
 export default function CompetitionsPage() {
   const router = useRouter();
   const [items, setItems] = useState<Competition[]>([]);
+  const [levels, setLevels] = useState<CompetitionLevel[]>([]);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [open, setOpen] = useState(false);
@@ -47,13 +51,22 @@ export default function CompetitionsPage() {
     setItems(data.competitions);
   }
   useEffect(() => { load().catch((e) => toast.error(e.message)); }, []);
+  useEffect(() => {
+    api<{ competitionLevels?: CompetitionLevel[] }>("/api/admin/lookups")
+      .then((data) => setLevels(data.competitionLevels || []))
+      .catch(() => {});
+  }, []);
 
   const filtered = useMemo(
     () =>
       items.filter(
-        (c) =>
-          (!status || c.status === status) &&
-          matchesQuery(query, [c.title, c.subtitle, c.location, c.status, c.eventDate])
+        (c) => {
+          const visibility =
+            status === "draft" ? c.published === false
+            : status === "published" ? c.published !== false
+            : !status || c.status === status;
+          return visibility && matchesQuery(query, [c.title, c.subtitle, c.location, c.status, c.eventDate]);
+        }
       ),
     [items, query, status]
   );
@@ -72,7 +85,7 @@ export default function CompetitionsPage() {
         method: "POST",
         body: JSON.stringify(form),
       });
-      toast.success("Үүсгэлээ");
+      toast.success("Ноорог үүсгэлээ. Нийтэлсний дараа апп дээр харагдана.");
       close();
       router.push(`/competitions/${data.competition.id}`);
     } catch (e) {
@@ -110,6 +123,8 @@ export default function CompetitionsPage() {
           <FilterField label="Төлөв" className="w-36">
             <FieldSelect value={status} onChange={setStatus}>
               <option value="">Бүх төлөв</option>
+              <option value="draft">Ноорог</option>
+              <option value="published">Нийтэлсэн</option>
               <option value="upcoming">upcoming</option>
               <option value="open">open</option>
               <option value="past">past</option>
@@ -138,9 +153,30 @@ export default function CompetitionsPage() {
                 <TableCell>{String(c.eventDate || "").slice(0, 10)}</TableCell>
                 <TableCell>{tugrik(c.fee)}</TableCell>
                 <TableCell>{c.joined || 0}/{c.capacity}</TableCell>
-                <TableCell>{c.status}</TableCell>
+                <TableCell>
+                  <div className="flex flex-col gap-1">
+                    <StatusBadge active={c.published !== false} activeLabel="Нийтэлсэн" inactiveLabel="Ноорог" />
+                    <span className="text-xs text-muted-foreground">{c.status}</span>
+                  </div>
+                </TableCell>
                 <TableCell>
                   <ActionCell>
+                    {c.published === false && (
+                      <Button
+                        size="sm"
+                        onClick={async () => {
+                          try {
+                            await api(`/api/admin/competitions/${c.id}/publish`, { method: "POST" });
+                            toast.success("Нийтэллээ");
+                            await load();
+                          } catch (e) {
+                            toast.error(e instanceof Error ? e.message : "Алдаа");
+                          }
+                        }}
+                      >
+                        Нийтлэх
+                      </Button>
+                    )}
                     <Link
                       href={`/competitions/${c.id}/scoring`}
                       title="Оноо & үр дүн"
@@ -170,30 +206,36 @@ export default function CompetitionsPage() {
         open={open}
         onOpenChange={(next) => { if (!next) close(); else setOpen(true); }}
         title="Шинэ тэмцээн"
-        description="Үүсгэсний дараа дэлгэрэнгүй тохиргоо нээгдэнэ."
+        description="Ноорог болж үүснэ. Нийтэлсний дараа апп дээр харагдана."
         footer={
           <>
             <Button variant="outline" onClick={close}>Болих</Button>
             <Button onClick={create} disabled={saving || !form.title.trim()}>
-              {saving ? "Үүсгэж байна..." : "Үүсгэх"}
+              {saving ? "Үүсгэж байна..." : "Ноорог үүсгэх"}
             </Button>
           </>
         }
       >
         <div className="space-y-1"><Label>Нэр</Label><Input autoFocus value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
+        <div className="space-y-1">
+          <Label>Түвшин</Label>
+          <FieldSelect value={form.competitionLevelId} onChange={(competitionLevelId) => setForm({ ...form, competitionLevelId })}>
+            <option value="">— Сонгох</option>
+            {levels.map((item) => (
+              <option key={item.id} value={item.id}>{item.name}</option>
+            ))}
+          </FieldSelect>
+          {!levels.length && (
+            <p className="text-sm text-muted-foreground">
+              <Link href="/levels" className="text-primary underline">Түвшин</Link> нэмнэ үү.
+            </p>
+          )}
+        </div>
         <div className="space-y-1"><Label>Эхлэх огноо</Label><DatePicker value={form.eventDate} onChange={(eventDate) => setForm({ ...form, eventDate })} /></div>
         <div className="space-y-1"><Label>Байршил</Label><Input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} /></div>
         <div className="grid grid-cols-2 gap-2">
           <div className="space-y-1"><Label>Хүчин чадал</Label><Input type="number" value={form.capacity} onChange={(e) => setForm({ ...form, capacity: Number(e.target.value) })} /></div>
           <div className="space-y-1"><Label>Хураамж</Label><Input type="number" value={form.fee} onChange={(e) => setForm({ ...form, fee: Number(e.target.value) })} /></div>
-        </div>
-        <div className="space-y-1">
-          <Label>Төлөв</Label>
-          <FieldSelect value={form.status} onChange={(status) => setForm({ ...form, status })}>
-            <option value="upcoming">upcoming</option>
-            <option value="open">open</option>
-            <option value="past">past</option>
-          </FieldSelect>
         </div>
       </FormDrawer>
     </Shell>

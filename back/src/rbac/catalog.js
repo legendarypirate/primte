@@ -34,6 +34,7 @@ const ADMIN_PERMISSIONS = [
   { key: 'activities.manage', group: 'Систем', label: 'Хөгжлийн хөтөлбөр удирдах' },
   { key: 'match_types.manage', group: 'Систем', label: 'Тоглолтын төрөл удирдах' },
   { key: 'divisions.manage', group: 'Систем', label: 'Ангилал удирдах' },
+  { key: 'competition_levels.manage', group: 'Систем', label: 'Тэмцээний түвшин удирдах' },
   { key: 'staff.manage', group: 'Систем', label: 'Админ хэрэглэгч удирдах' },
 ];
 
@@ -127,6 +128,7 @@ const ROLE_PRESETS = {
     'products.manage',
     'competitions.view',
     'competitions.manage',
+    'competition_levels.manage',
     'trainings.view',
     'trainings.manage',
     'orders.view',
@@ -428,6 +430,8 @@ function judgeRoleSlug(judge = {}) {
 function matchPermissionForCompetition(competition = {}) {
   const hay = [
     competition.level,
+    competition.CompetitionLevel?.name,
+    competition.competitionLevel?.name,
     competition.title,
     competition.subtitle,
     competition.organizer,
@@ -438,6 +442,12 @@ function matchPermissionForCompetition(competition = {}) {
     .toLowerCase();
   if (/галт\s*өдөр|fire\s*day|celebration/.test(hay)) return 'app.event.fire_day';
   if (/бэлтгэл|training|practice|classifier/.test(hay)) return 'app.match.practice';
+  const rank = Number(
+    competition.CompetitionLevel?.rank ?? competition.competitionLevel?.rank
+  );
+  if (Number.isFinite(rank) && rank >= 3) return 'app.match.level3';
+  if (rank === 2) return 'app.match.level2';
+  if (rank === 1) return 'app.match.level1';
   if (/мпбх|mpbh|level\s*(3|4|5|iii|iv|v)\b|3-р\s*түвш|3\+\s*түвш/.test(hay)) return 'app.match.level3';
   if (/level\s*(2|ii)\b|2-р\s*түвш|2р\s*түвш|уашт|yaht/.test(hay)) return 'app.match.level2';
   return 'app.match.level1';

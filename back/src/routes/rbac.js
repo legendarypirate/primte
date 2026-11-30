@@ -1,7 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const { Role, Admin, MemberType, DevelopmentActivity, MatchType, Division } = require('../models');
-const { requireAdmin, requirePermission, serializeAdmin } = require('../middleware/auth');
+const { Role, Admin, MemberType, DevelopmentActivity, MatchType, Division, CompetitionLevel, Competition } = require('../models');
+const { requireAdmin, requirePermission, requireAnyPermission, serializeAdmin } = require('../middleware/auth');
 const { PERMISSIONS, groupedPermissions, catalogs, sanitizePermissions, KIND_META } = require('../rbac/catalog');
 const { refreshCache } = require('../services/rbacService');
 
@@ -215,6 +215,50 @@ router.delete('/divisions/:id', requirePermission('divisions.manage'), async (re
   const division = await Division.findByPk(req.params.id);
   if (!division) return res.status(404).json({ message: 'Division олдсонгүй.' });
   await division.destroy();
+  res.json({ ok: true });
+});
+
+const levelManage = requireAnyPermission('competition_levels.manage', 'competitions.manage');
+
+function parseLevelRank(value, fallback = 1) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 1) return fallback;
+  return Math.min(5, Math.round(n));
+}
+
+router.get('/competition-levels', levelManage, async (_req, res) => {
+  const levels = await CompetitionLevel.findAll({ order: [['sortOrder', 'ASC'], ['rank', 'ASC'], ['name', 'ASC']] });
+  res.json({ levels });
+});
+
+router.post('/competition-levels', levelManage, async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  if (!name) return res.status(400).json({ message: 'Нэр шаардлагатай.' });
+  const rank = parseLevelRank(req.body?.rank, 1);
+  const sortOrder = Number.isFinite(Number(req.body?.sortOrder)) ? Number(req.body.sortOrder) : rank;
+  const level = await CompetitionLevel.create({ name, rank, sortOrder });
+  res.status(201).json({ level });
+});
+
+router.put('/competition-levels/:id', levelManage, async (req, res) => {
+  const level = await CompetitionLevel.findByPk(req.params.id);
+  if (!level) return res.status(404).json({ message: 'Түвшин олдсонгүй.' });
+  const name = req.body.name != null ? String(req.body.name).trim() : level.name;
+  if (!name) return res.status(400).json({ message: 'Нэр шаардлагатай.' });
+  const rank = req.body.rank != null ? parseLevelRank(req.body.rank, level.rank) : level.rank;
+  const sortOrder = req.body.sortOrder != null && Number.isFinite(Number(req.body.sortOrder))
+    ? Number(req.body.sortOrder)
+    : level.sortOrder;
+  await level.update({ name, rank, sortOrder });
+  await Competition.update({ level: name }, { where: { competitionLevelId: level.id } });
+  res.json({ level });
+});
+
+router.delete('/competition-levels/:id', levelManage, async (req, res) => {
+  const level = await CompetitionLevel.findByPk(req.params.id);
+  if (!level) return res.status(404).json({ message: 'Түвшин олдсонгүй.' });
+  await Competition.update({ competitionLevelId: null }, { where: { competitionLevelId: level.id } });
+  await level.destroy();
   res.json({ ok: true });
 });
 

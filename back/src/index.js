@@ -78,6 +78,7 @@ sequelize
   .then(() => require('./services/memberProgression').ensureSystemMemberTypes())
   .then(() => require('./services/memberProgression').ensureStudentDefaults())
   .then(() => require('./services/rbacService').ensureSystemRoles())
+  .then(() => require('./domain/competitions').ensureCompetitionLevels())
   .then(() => {
     initPushNotifications();
     const server = http.createServer(app);

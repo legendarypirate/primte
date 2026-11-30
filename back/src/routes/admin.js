@@ -20,6 +20,7 @@ const {
   Setting,
   Division,
   MatchType,
+  CompetitionLevel,
   Parent,
 } = require('../models');
 const { requireAdmin, requirePermission } = require('../middleware/auth');
@@ -48,6 +49,7 @@ const { randomUUID } = require('crypto');
 const { toDelta, isNonMemberType } = require('../domain/membership');
 const { normalizeMemberTypeIds } = require('../domain/notices');
 const { toDateOnly, membershipDates } = require('../domain/dates');
+const { competitionLookupInclude } = require('../domain/competitions');
 const { resolveMemberNames } = require('../domain/names');
 const { deleteMember, deleteMembers } = require('../services/memberDelete');
 const { applyMemberParentMode } = require('../services/memberParent');
@@ -73,7 +75,7 @@ const {
 
 const COMPETITION_FIELDS = [
   'title', 'subtitle', 'eventDate', 'eventEndDate', 'registrationOpenAt', 'registrationCloseAt',
-  'location', 'organizer', 'imageUrl', 'capacity', 'fee', 'level', 'stageCount', 'minShots',
+  'location', 'organizer', 'imageUrl', 'capacity', 'fee', 'level', 'competitionLevelId', 'stageCount', 'minShots',
   'matchTypeId', 'matchTypeIds', 'divisionIds', 'categories', 'squads', 'schedule', 'about', 'prizes', 'rules',
   'requirements', 'refundPolicy', 'extraInfo', 'mdName', 'mdPhone', 'mdEmail', 'squadCapacity',
   'squadsPerShift', 'lateRegistrationNote', 'facts', 'tags', 'status',
@@ -118,12 +120,13 @@ const router = express.Router();
 router.use(requireAdmin);
 
 router.get('/lookups', async (_req, res) => {
-  const [roles, memberTypes, activities, divisions, matchTypes] = await Promise.all([
+  const [roles, memberTypes, activities, divisions, matchTypes, competitionLevels] = await Promise.all([
     Role.findAll({ where: { kind: 'admin' }, order: [['sortOrder', 'ASC']] }),
     MemberType.findAll({ order: [['sortOrder', 'ASC']] }),
     DevelopmentActivity.findAll({ order: [['sortOrder', 'ASC']] }),
     Division.findAll({ order: [['abbreviation', 'ASC']] }),
     MatchType.findAll({ order: [['name', 'ASC']] }),
+    CompetitionLevel.findAll({ order: [['sortOrder', 'ASC'], ['rank', 'ASC'], ['name', 'ASC']] }),
   ]);
   res.json({
     roles,
@@ -131,6 +134,7 @@ router.get('/lookups', async (_req, res) => {
     activities,
     divisions,
     matchTypes,
+    competitionLevels,
     nextMemberCode: await nextStudentCode(),
   });
 });
@@ -163,6 +167,7 @@ function sanitizeCompetitionInput(body) {
   } else if (out.matchTypeId === '') {
     out.matchTypeId = null;
   }
+  if (out.competitionLevelId === '') out.competitionLevelId = null;
   if (Array.isArray(out.squads)) {
     out.squads = out.squads.filter((s) => s && String(s.label || '').trim());
   }
@@ -189,6 +194,30 @@ async function applyMatchTypeFields(out) {
     .join(' · ');
   return out;
 }
+
+async function applyCompetitionLevelFields(out) {
+  if (out.competitionLevelId) {
+    const row = await CompetitionLevel.findByPk(out.competitionLevelId);
+    if (!row) {
+      out.competitionLevelId = null;
+      return out;
+    }
+    out.level = row.name;
+    return out;
+  }
+  if (out.level) {
+    const row = await CompetitionLevel.findOne({ where: { name: out.level } });
+    if (row) {
+      out.competitionLevelId = row.id;
+      out.level = row.name;
+    }
+  } else {
+    out.competitionLevelId = null;
+  }
+  return out;
+}
+
+const competitionIncludes = competitionLookupInclude({ MatchType, CompetitionLevel });
 
 router.get('/dashboard', requirePermission('dashboard.view'), async (_req, res) => {
   const [members, products, competitions, orders, attendanceToday, walletSum] = await Promise.all([
@@ -846,7 +875,7 @@ router.delete('/products/:id', requirePermission('products.manage'), async (req,
 
 router.get('/competitions', requirePermission('competitions.view'), async (req, res) => {
   const competitions = await Competition.findAll({
-    include: [{ model: MatchType, required: false }],
+    include: competitionIncludes,
     order: [['eventDate', 'ASC']],
   });
   const counts = await Registration.findAll({
@@ -865,22 +894,47 @@ router.get('/competitions', requirePermission('competitions.view'), async (req, 
 
 router.get('/competitions/:id', requirePermission('competitions.view'), async (req, res) => {
   const competition = await Competition.findByPk(req.params.id, {
-    include: [{ model: MatchType, required: false }],
+    include: competitionIncludes,
   });
   if (!competition) return res.status(404).json({ message: 'Тэмцээн олдсонгүй.' });
   res.json({ competition: await serializeCompetitionAdmin(competition, req) });
 });
 
 router.post('/competitions', requirePermission('competitions.manage'), async (req, res) => {
-  const competition = await Competition.create(await applyMatchTypeFields(sanitizeCompetitionInput(req.body)));
+  const data = await applyCompetitionLevelFields(await applyMatchTypeFields(sanitizeCompetitionInput(req.body)));
+  data.published = false;
+  if (!data.status) data.status = 'upcoming';
+  const competition = await Competition.create(data);
   res.status(201).json({ competition: await serializeCompetitionAdmin(competition, req, { joined: 0 }) });
 });
 
 router.put('/competitions/:id', requirePermission('competitions.manage'), async (req, res) => {
   const competition = await Competition.findByPk(req.params.id);
   if (!competition) return res.status(404).json({ message: 'Тэмцээн олдсонгүй.' });
-  await competition.update(await applyMatchTypeFields(sanitizeCompetitionInput(req.body)));
-  await competition.reload({ include: [{ model: MatchType, required: false }] });
+  const data = await applyCompetitionLevelFields(await applyMatchTypeFields(sanitizeCompetitionInput(req.body)));
+  delete data.published;
+  await competition.update(data);
+  await competition.reload({ include: competitionIncludes });
+  res.json({ competition: await serializeCompetitionAdmin(competition, req) });
+});
+
+router.post('/competitions/:id/publish', requirePermission('competitions.manage'), async (req, res) => {
+  const competition = await Competition.findByPk(req.params.id, {
+    include: competitionIncludes,
+  });
+  if (!competition) return res.status(404).json({ message: 'Тэмцээн олдсонгүй.' });
+  await competition.update({ published: true });
+  await competition.reload({ include: competitionIncludes });
+  res.json({ competition: await serializeCompetitionAdmin(competition, req) });
+});
+
+router.post('/competitions/:id/unpublish', requirePermission('competitions.manage'), async (req, res) => {
+  const competition = await Competition.findByPk(req.params.id, {
+    include: competitionIncludes,
+  });
+  if (!competition) return res.status(404).json({ message: 'Тэмцээн олдсонгүй.' });
+  await competition.update({ published: false });
+  await competition.reload({ include: competitionIncludes });
   res.json({ competition: await serializeCompetitionAdmin(competition, req) });
 });
 

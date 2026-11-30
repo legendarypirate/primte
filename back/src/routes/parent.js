@@ -15,11 +15,14 @@ const {
   Competition,
   Registration,
   MatchType,
+  CompetitionLevel,
   sequelize,
 } = require('../models');
 const { requireParent } = require('../middleware/auth');
 const { loadClubStatus } = require('../services/clubStatus');
 const { filterNoticesForTypeIds } = require('../domain/notices');
+const { publicCompetitionWhere, haltIfNotPublic, competitionLookupInclude } = require('../domain/competitions');
+const competitionIncludes = competitionLookupInclude({ MatchType, CompetitionLevel });
 const { listPointHistory } = require('../services/pointLedger');
 const { matchPermissionForCompetition } = require('../rbac/catalog');
 const { memberHasPermission } = require('../services/rbacService');
@@ -92,8 +95,8 @@ async function serializeParentCompetition(competition, req, children, extra = {}
 async function listParentCompetitions(req, { eligibleOnly = false } = {}) {
   const children = await loadParentChildren(req.parent.id);
   const competitions = await Competition.findAll({
-    where: { status: ['upcoming', 'open'] },
-    include: [{ model: MatchType, required: false }],
+    where: publicCompetitionWhere({ status: ['upcoming', 'open'] }),
+    include: competitionIncludes,
     order: [['eventDate', 'ASC']],
   });
   const joined = await competitionJoinedMap();
@@ -144,9 +147,9 @@ router.get('/competitions', async (req, res) => {
 router.get('/competitions/:id', async (req, res) => {
   const children = await loadParentChildren(req.parent.id);
   const competition = await Competition.findByPk(req.params.id, {
-    include: [{ model: MatchType, required: false }],
+    include: competitionIncludes,
   });
-  if (!competition) return res.status(404).json({ message: 'Тэмцээн олдсонгүй.' });
+  if (haltIfNotPublic(competition, res)) return;
   const joined = await Registration.count({
     where: { competitionId: competition.id, status: { [Op.ne]: 'cancelled' } },
   });

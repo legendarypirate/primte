@@ -14,6 +14,7 @@ const {
   Registration,
   Division,
   MatchType,
+  CompetitionLevel,
   Attendance,
 } = require('../models');
 const { requireMember } = require('../middleware/auth');
@@ -26,6 +27,8 @@ const { decorateCategories } = require('../services/productCategoryService');
 const { listPointHistory } = require('../services/pointLedger');
 const { parseGatePayload } = require('../domain/attendance');
 const { filterNoticesForTypeIds } = require('../domain/notices');
+const { publicCompetitionWhere, haltIfNotPublic, competitionLookupInclude } = require('../domain/competitions');
+const competitionIncludes = competitionLookupInclude({ MatchType, CompetitionLevel });
 const { applyGate, openSession, serializeSession, listPresentToday } = require('../services/attendanceService');
 const {
   serializeMember,
@@ -113,7 +116,7 @@ router.get('/branding', async (req, res) => {
 router.get('/home', async (req, res) => {
   const club = await loadClubStatus();
   const competitions = await Competition.findAll({
-    where: { status: ['upcoming', 'open'] },
+    where: publicCompetitionWhere({ status: ['upcoming', 'open'] }),
     order: [['eventDate', 'ASC']],
     limit: 3,
   });
@@ -167,7 +170,8 @@ router.get('/trainings', async (req, res) => {
 
 router.get('/competitions', async (req, res) => {
   const competitions = await Competition.findAll({
-    include: [{ model: MatchType, required: false }],
+    where: publicCompetitionWhere(),
+    include: competitionIncludes,
     order: [['eventDate', 'ASC']],
   });
   const counts = await Registration.findAll({
@@ -187,15 +191,17 @@ router.get('/competitions', async (req, res) => {
 });
 
 router.get('/competitions/:id/leaderboard', async (req, res) => {
+  const competition = await Competition.findByPk(req.params.id);
+  if (haltIfNotPublic(competition, res)) return;
   const { getLeaderboardForCompetition } = require('../services/liveLeaderboard');
   res.json(await getLeaderboardForCompetition(req.params.id));
 });
 
 router.get('/competitions/:id', async (req, res) => {
   const competition = await Competition.findByPk(req.params.id, {
-    include: [{ model: MatchType, required: false }],
+    include: competitionIncludes,
   });
-  if (!competition) return res.status(404).json({ message: 'Тэмцээн олдсонгүй.' });
+  if (haltIfNotPublic(competition, res)) return;
   res.json({
     competition: await serializeCompetitionForMember(competition, req, req.member.id),
   });
@@ -203,9 +209,9 @@ router.get('/competitions/:id', async (req, res) => {
 
 router.post('/competitions/:id/register', async (req, res) => {
   const competition = await Competition.findByPk(req.params.id, {
-    include: [{ model: MatchType, required: false }],
+    include: competitionIncludes,
   });
-  if (!competition) return res.status(404).json({ message: 'Тэмцээн олдсонгүй.' });
+  if (haltIfNotPublic(competition, res)) return;
   if (competition.status === 'past') {
     return res.status(400).json({ message: 'Бүртгэл хаагдсан.' });
   }
@@ -311,9 +317,9 @@ router.post('/competitions/:id/register', async (req, res) => {
 
 router.post('/competitions/:id/register/qpay/confirm', async (req, res) => {
   const competition = await Competition.findByPk(req.params.id, {
-    include: [{ model: MatchType, required: false }],
+    include: competitionIncludes,
   });
-  if (!competition) return res.status(404).json({ message: 'Тэмцээн олдсонгүй.' });
+  if (haltIfNotPublic(competition, res)) return;
 
   const { divisionId, divisionAbbreviation, category, squadLabel } = req.body || {};
   let division = null;
@@ -415,9 +421,9 @@ router.post('/competitions/:id/register/pay', async (req, res) => {
   if (!registration) return res.status(404).json({ message: 'Хүлээлгийн бүртгэл олдсонгүй.' });
 
   const competition = await Competition.findByPk(req.params.id, {
-    include: [{ model: MatchType, required: false }],
+    include: competitionIncludes,
   });
-  if (!competition) return res.status(404).json({ message: 'Тэмцээн олдсонгүй.' });
+  if (haltIfNotPublic(competition, res)) return;
   if (req.member.walletBalance < competition.fee) {
     return res.status(400).json({ message: 'Wallet үлдэгдэл хүрэлцэхгүй байна.' });
   }

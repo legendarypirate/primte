@@ -8,6 +8,7 @@ const DevelopmentActivity = require('./developmentActivity');
 const MemberDevelopmentActivity = require('./memberDevelopmentActivity');
 const MatchType = require('./matchType');
 const Division = require('./division');
+const CompetitionLevel = require('./competitionLevel');
 
 const Product = require('./product');
 const ProductCategory = require('./productCategory');
@@ -90,6 +91,8 @@ Registration.belongsTo(Competition, { foreignKey: 'competitionId' });
 Registration.belongsTo(Division, { foreignKey: 'divisionId' });
 
 Competition.belongsTo(MatchType, { foreignKey: 'matchTypeId' });
+Competition.belongsTo(CompetitionLevel, { foreignKey: 'competitionLevelId', onDelete: 'SET NULL' });
+CompetitionLevel.hasMany(Competition, { foreignKey: 'competitionLevelId' });
 Competition.hasOne(Match, { foreignKey: 'competitionId' });
 Match.belongsTo(Competition, { foreignKey: 'competitionId' });
 
@@ -163,6 +166,7 @@ module.exports = {
   MemberDevelopmentActivity,
   MatchType,
   Division,
+  CompetitionLevel,
   Product,
   ProductCategory,
   Competition,

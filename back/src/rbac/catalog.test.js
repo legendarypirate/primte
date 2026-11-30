@@ -42,6 +42,7 @@ assert.equal(memberRoleSlug({ MemberType: { category: 'junior', level: 1 } }), '
 assert.equal(judgeRoleSlug({ certificationLevel: 'LEVEL_II_RO' }), 'level-ii-ro');
 assert.equal(judgeRoleSlug({ certificationLevel: 'NROI' }), 'nroi');
 assert.equal(matchPermissionForCompetition({ level: 'Level 2', title: 'УАШТ' }), 'app.match.level2');
+assert.equal(matchPermissionForCompetition({ competitionLevel: { name: 'Level III', rank: 3 } }), 'app.match.level3');
 assert.equal(matchPermissionForCompetition({ title: 'Өвлийн бэлтгэл' }), 'app.match.practice');
 assert.equal(scoreEnterPermission('TRAINING'), 'score.scores.enter.training');
 assert.equal(scoreEnterPermission('MPBH'), 'score.scores.enter.club_l2');

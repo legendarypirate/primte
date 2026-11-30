@@ -124,8 +124,9 @@ function buildCompetitionFacts(competition) {
   if (competition.location) {
     facts.push({ icon: 'location', title: 'Байршил', body: competition.location });
   }
-  if (competition.level) {
-    facts.push({ icon: 'level', title: 'Түвшин', body: competition.level });
+  const levelName = competitionLevelName(competition);
+  if (levelName) {
+    facts.push({ icon: 'level', title: 'Түвшин', body: levelName });
   }
   if (competition.eventDate) {
     facts.push({
@@ -155,6 +156,36 @@ function competitionMatchTypeIds(competition = {}) {
   return [];
 }
 
+function competitionLevelName(competition = {}, extra = {}) {
+  return extra.competitionLevel?.name
+    || competition.CompetitionLevel?.name
+    || competition.competitionLevel?.name
+    || competition.level
+    || '';
+}
+
+function serializeCompetitionLevel(competition = {}, extra = {}) {
+  const row = extra.competitionLevel || competition.CompetitionLevel || competition.competitionLevel || null;
+  if (!row) {
+    return {
+      competitionLevelId: competition.competitionLevelId || null,
+      competitionLevel: null,
+      level: competition.level || '',
+    };
+  }
+  const competitionLevel = {
+    id: row.id,
+    name: row.name,
+    rank: row.rank,
+    sortOrder: row.sortOrder,
+  };
+  return {
+    competitionLevelId: competitionLevel.id,
+    competitionLevel,
+    level: competitionLevel.name || competition.level || '',
+  };
+}
+
 function serializeCompetition(competition, req, extra = {}) {
   const registration = extra.registration || null;
   const isRegistered = Boolean(extra.registered || registration);
@@ -167,6 +198,7 @@ function serializeCompetition(competition, req, extra = {}) {
       : []);
   const matchType = extra.matchType || matchTypes[0] || null;
   const subtitle = matchTypes.map((t) => t.name).filter(Boolean).join(' · ') || competition.subtitle || '';
+  const levelFields = serializeCompetitionLevel(competition, extra);
 
   return {
     id: competition.id,
@@ -186,7 +218,7 @@ function serializeCompetition(competition, req, extra = {}) {
     joined: extra.joined ?? 0,
     capacity: competition.capacity,
     fee: competition.fee,
-    level: competition.level,
+    ...levelFields,
     stageCount: competition.stageCount,
     minShots: competition.minShots,
     about: competition.about,
@@ -215,6 +247,7 @@ function serializeCompetition(competition, req, extra = {}) {
     facts: buildCompetitionFacts(competition),
     tags: competition.tags || [],
     status,
+    published: competition.published !== false,
     registered: isRegistered,
     registration: registration ? serializeRegistration(registration) : null,
     requiredPermission: extra.requiredPermission || matchPermissionForCompetition(competition),

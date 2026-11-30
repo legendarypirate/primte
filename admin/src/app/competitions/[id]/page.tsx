@@ -25,13 +25,14 @@ import { Badge } from "@/components/ui/badge";
 import { FileUpload } from "@/components/file-upload";
 import { api, tugrik } from "@/lib/api";
 import { ActionCell, IconActionButton } from "@/components/icon-action-button";
-import { DataTable, FilterField, TableEmpty, useClientTable } from "@/components/data-table";
+import { DataTable, FilterField, StatusBadge, TableEmpty, useClientTable } from "@/components/data-table";
 import { FieldSelect } from "@/components/field-select";
 import { DatePicker } from "@/components/date-picker";
 import { cn } from "@/lib/utils";
 
 type Division = { id: string; abbreviation: string; name: string };
 type MatchType = { id: string; name: string };
+type CompetitionLevel = { id: string; name: string; rank?: number };
 type SquadRow = { label: string; dayLabel: string; date: string; timeStart: string; timeEnd: string; finalDayStart: string; finalDayEnd: string };
 type ScheduleRow = { day: string; stages: string; date: string; squads: string };
 type FactRow = { icon: string; title: string; body: string };
@@ -59,6 +60,7 @@ type CompetitionForm = {
   capacity: number;
   fee: number;
   level: string;
+  competitionLevelId: string;
   stageCount: number;
   minShots: number;
   status: string;
@@ -103,7 +105,7 @@ const defaultSchedule = (): ScheduleRow => ({ day: "", stages: "", date: "", squ
 
 const emptyForm: CompetitionForm = {
   title: "", subtitle: "", eventDate: "", eventEndDate: "", registrationOpenAt: "", registrationCloseAt: "",
-  location: "", organizer: "", capacity: 50, fee: 0, level: "", stageCount: 0, minShots: 0, status: "upcoming",
+  location: "", organizer: "", capacity: 50, fee: 0, level: "", competitionLevelId: "", stageCount: 0, minShots: 0, status: "upcoming",
   about: "", prizes: "", rules: "", extraInfo: "", mdName: "", mdPhone: "", mdEmail: "",
   squadCapacity: 8, squadsPerShift: 3, lateRegistrationNote: "", imageUrl: "",
   matchTypeIds: [], divisionIds: [], categories: ["Overall", "Lady", "Junior", "Senior"], requirements: [], refundPolicy: [],
@@ -145,16 +147,19 @@ export default function CompetitionDetailPage() {
   const [form, setForm] = useState<CompetitionForm>(emptyForm);
   const [divisions, setDivisions] = useState<Division[]>([]);
   const [matchTypes, setMatchTypes] = useState<MatchType[]>([]);
+  const [levels, setLevels] = useState<CompetitionLevel[]>([]);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [joined, setJoined] = useState(0);
+  const [published, setPublished] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [regSearch, setRegSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
   const load = useCallback(async () => {
     const [compRes, lookupRes, regRes] = await Promise.all([
-      api<{ competition: CompetitionForm & { joined?: number; matchTypeId?: string } }>(`/api/admin/competitions/${id}`),
-      api<{ divisions: Division[]; matchTypes: MatchType[] }>("/api/admin/lookups"),
+      api<{ competition: CompetitionForm & { joined?: number; matchTypeId?: string; published?: boolean; competitionLevelId?: string } }>(`/api/admin/competitions/${id}`),
+      api<{ divisions: Division[]; matchTypes: MatchType[]; competitionLevels?: CompetitionLevel[] }>("/api/admin/lookups"),
       api<{ registrations: Registration[] }>(`/api/admin/competitions/${id}/registrations`),
     ]);
     const c = compRes.competition;
@@ -170,6 +175,7 @@ export default function CompetitionDetailPage() {
       capacity: c.capacity ?? 50,
       fee: c.fee ?? 0,
       level: c.level || "",
+      competitionLevelId: c.competitionLevelId || "",
       stageCount: c.stageCount ?? 0,
       minShots: c.minShots ?? 0,
       status: c.status || "upcoming",
@@ -199,8 +205,10 @@ export default function CompetitionDetailPage() {
       tags: (c.tags as string[]) || [],
     });
     setJoined(c.joined ?? 0);
+    setPublished(c.published !== false);
     setDivisions(lookupRes.divisions);
     setMatchTypes(lookupRes.matchTypes);
+    setLevels(lookupRes.competitionLevels || []);
     setRegistrations(regRes.registrations);
     setLoading(false);
   }, [id]);
@@ -208,6 +216,19 @@ export default function CompetitionDetailPage() {
   useEffect(() => {
     load().catch((e) => toast.error(e.message));
   }, [load]);
+
+  async function setPublishedState(next: boolean) {
+    setPublishing(true);
+    try {
+      await api(`/api/admin/competitions/${id}/${next ? "publish" : "unpublish"}`, { method: "POST" });
+      toast.success(next ? "Нийтэллээ. Апп дээр харагдана." : "Ноорог болголоо.");
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Алдаа");
+    } finally {
+      setPublishing(false);
+    }
+  }
 
   async function save() {
     try {
@@ -325,14 +346,26 @@ export default function CompetitionDetailPage() {
       <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <Link href="/competitions" className="text-sm text-muted-foreground hover:text-primary">← Тэмцээний жагсаалт</Link>
-          <h1 className="font-heading text-3xl text-primary">{form.title || "Тэмцээн"}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="font-heading text-3xl text-primary">{form.title || "Тэмцээн"}</h1>
+            <StatusBadge active={published} activeLabel="Нийтэлсэн" inactiveLabel="Ноорог" />
+          </div>
           <p className="text-base text-muted-foreground">{joined}/{form.capacity} оролцогч · {tugrik(form.fee)}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {published ? (
+            <Button variant="outline" className="h-10 px-5" disabled={publishing} onClick={() => setPublishedState(false)}>
+              {publishing ? "Хадгалж байна..." : "Ноорог болгох"}
+            </Button>
+          ) : (
+            <Button className="h-10 px-5" disabled={publishing} onClick={() => setPublishedState(true)}>
+              {publishing ? "Нийтэлж байна..." : "Нийтлэх"}
+            </Button>
+          )}
           <Link href={`/competitions/${id}/scoring`} className={buttonVariants({ variant: "outline", className: "h-10 px-5" })}>
             <Trophy className="size-4" /> Оноо & үр дүн
           </Link>
-          <Button className="h-10 px-5" onClick={save}>Хадгалах</Button>
+          <Button variant={published ? "default" : "outline"} className="h-10 px-5" onClick={save}>Хадгалах</Button>
         </div>
       </div>
 
@@ -404,7 +437,26 @@ export default function CompetitionDetailPage() {
               <div className="space-y-1"><Label>Бүртгэл хаагдах</Label><Input type="datetime-local" value={form.registrationCloseAt} onChange={(e) => setForm({ ...form, registrationCloseAt: e.target.value })} /></div>
               <div className="space-y-1"><Label>Байршил</Label><Input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} /></div>
               <div className="space-y-1"><Label>Зохион байгуулагч</Label><Input value={form.organizer} onChange={(e) => setForm({ ...form, organizer: e.target.value })} /></div>
-              <div className="space-y-1"><Label>Түвшин</Label><Input value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })} placeholder="Level 2" /></div>
+              <div className="space-y-1">
+                <Label>Түвшин</Label>
+                <FieldSelect
+                  value={form.competitionLevelId}
+                  onChange={(competitionLevelId) => {
+                    const selected = levels.find((item) => item.id === competitionLevelId);
+                    setForm({ ...form, competitionLevelId, level: selected?.name || "" });
+                  }}
+                >
+                  <option value="">— Сонгох</option>
+                  {levels.map((item) => (
+                    <option key={item.id} value={item.id}>{item.name}</option>
+                  ))}
+                </FieldSelect>
+                {!levels.length && (
+                  <p className="text-sm text-muted-foreground">
+                    <Link href="/levels" className="text-primary underline">Түвшин</Link> нэмнэ үү.
+                  </p>
+                )}
+              </div>
               <div className="space-y-1"><Label>Төлөв</Label>
                 <FieldSelect value={form.status} onChange={(status) => setForm({ ...form, status })}>
                   <option value="upcoming">upcoming</option>
