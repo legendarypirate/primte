@@ -1,9 +1,13 @@
 const GROUP_KEYS = ['junior', 'student', 'official'];
-const GROUP_LABELS = {
-  junior: 'Junior',
-  student: 'Student',
-  official: 'Official',
-};
+
+function emptyAudiences() {
+  return {
+    junior: false,
+    student: false,
+    official: false,
+    activityIds: [],
+  };
+}
 
 function emptyFeeWindow(overrides = {}) {
   return {
@@ -12,11 +16,8 @@ function emptyFeeWindow(overrides = {}) {
     enabled: Boolean(overrides.enabled),
     percent: overrides.percent ?? 0,
     until: overrides.until ?? null,
+    audiences: sanitizeAudiences(overrides.audiences),
   };
-}
-
-function emptyGroup(percent = 0) {
-  return { enabled: false, percent };
 }
 
 function emptyFeeSchedule() {
@@ -26,12 +27,6 @@ function emptyFeeSchedule() {
       emptyFeeWindow({ id: 'standard', label: 'Энгийн бүртгэл', percent: 15 }),
     ],
     latePenalty: { enabled: false, percent: 10 },
-    groups: {
-      junior: emptyGroup(10),
-      student: emptyGroup(0),
-      official: emptyGroup(0),
-    },
-    activityDiscounts: [],
   };
 }
 
@@ -53,6 +48,25 @@ function dateOrNull(value) {
   return parseWhen(raw) ? raw : null;
 }
 
+function sanitizeAudiences(input) {
+  const src = input && typeof input === 'object' ? input : {};
+  const activityIds = Array.isArray(src.activityIds)
+    ? [...new Set(src.activityIds.map((id) => String(id || '').trim()).filter(Boolean))]
+    : [];
+  return {
+    junior: Boolean(src.junior),
+    student: Boolean(src.student),
+    official: Boolean(src.official),
+    activityIds,
+  };
+}
+
+function hasAudienceFilter(audiences = {}) {
+  return Boolean(
+    audiences.junior || audiences.student || audiences.official || (audiences.activityIds || []).length
+  );
+}
+
 function sanitizeWindow(row, index) {
   if (!row || typeof row !== 'object') return null;
   const id = String(row.id || '').trim() || `window-${index + 1}`;
@@ -63,6 +77,7 @@ function sanitizeWindow(row, index) {
     enabled: Boolean(row.enabled),
     percent: clampPercent(row.percent, 0),
     until: dateOrNull(row.until),
+    audiences: sanitizeAudiences(row.audiences),
   };
 }
 
@@ -75,6 +90,7 @@ function migrateLegacyWindows(src) {
       enabled: src.earlyBird.enabled,
       percent: src.earlyBird.percent,
       until: src.earlyBird.until,
+      audiences: src.earlyBird.audiences,
     }, 0));
   }
   if (src.standard && typeof src.standard === 'object') {
@@ -84,38 +100,10 @@ function migrateLegacyWindows(src) {
       enabled: src.standard.enabled,
       percent: src.standard.percent,
       until: src.standard.until,
+      audiences: src.standard.audiences,
     }, windows.length));
   }
   return windows.filter(Boolean);
-}
-
-function sanitizeGroup(row, fallbackPercent = 0) {
-  const src = row && typeof row === 'object' ? row : {};
-  return {
-    enabled: Boolean(src.enabled),
-    percent: clampPercent(src.percent, fallbackPercent),
-  };
-}
-
-function sanitizeGroups(src) {
-  const groups = src.groups && typeof src.groups === 'object' ? src.groups : {};
-  const juniorLegacy = src.junior && typeof src.junior === 'object' ? src.junior : null;
-  return {
-    junior: sanitizeGroup(groups.junior || juniorLegacy, 10),
-    student: sanitizeGroup(groups.student, 0),
-    official: sanitizeGroup(groups.official, 0),
-  };
-}
-
-function sanitizeActivityDiscount(row) {
-  if (!row || typeof row !== 'object') return null;
-  const activityId = String(row.activityId || row.id || '').trim();
-  if (!activityId) return null;
-  return {
-    activityId,
-    enabled: row.enabled !== false,
-    percent: clampPercent(row.percent, 0),
-  };
 }
 
 function sanitizeFeeSchedule(input) {
@@ -124,23 +112,12 @@ function sanitizeFeeSchedule(input) {
   const late = src.latePenalty && typeof src.latePenalty === 'object' ? src.latePenalty : {};
   const hasWindows = Array.isArray(src.windows);
   const rawWindows = hasWindows ? src.windows : migrateLegacyWindows(src);
-  const seen = new Set();
-  const activityDiscounts = (Array.isArray(src.activityDiscounts) ? src.activityDiscounts : [])
-    .map(sanitizeActivityDiscount)
-    .filter(Boolean)
-    .filter((row) => {
-      if (seen.has(row.activityId)) return false;
-      seen.add(row.activityId);
-      return true;
-    });
   return {
     windows: rawWindows.map(sanitizeWindow).filter(Boolean),
     latePenalty: {
       enabled: Boolean(late.enabled),
       percent: clampPercent(late.percent, defaults.latePenalty.percent),
     },
-    groups: sanitizeGroups(src),
-    activityDiscounts,
   };
 }
 
@@ -181,30 +158,15 @@ function memberActivityIds(member) {
   return ids;
 }
 
-function resolveAudienceDiscount(schedule, { member, category, isJunior } = {}) {
-  const matches = [];
-  const typeKey = isJunior && !memberTypeCategory(member, category)
+function windowMatchesMember(window, opts = {}) {
+  const audiences = window.audiences || emptyAudiences();
+  if (!hasAudienceFilter(audiences)) return true;
+  const typeKey = opts.isJunior && !memberTypeCategory(opts.member, opts.category)
     ? 'junior'
-    : memberTypeCategory(member, category);
-  if (typeKey && schedule.groups?.[typeKey]?.enabled && schedule.groups[typeKey].percent > 0) {
-    matches.push({
-      key: typeKey,
-      label: GROUP_LABELS[typeKey],
-      percent: schedule.groups[typeKey].percent,
-    });
-  }
-  const activityIds = memberActivityIds(member);
-  for (const row of schedule.activityDiscounts || []) {
-    if (!row.enabled || row.percent <= 0) continue;
-    if (!activityIds.has(String(row.activityId))) continue;
-    matches.push({
-      key: `activity:${row.activityId}`,
-      label: 'Хөтөлбөр',
-      percent: row.percent,
-    });
-  }
-  if (!matches.length) return null;
-  return matches.sort((a, b) => b.percent - a.percent || a.key.localeCompare(b.key))[0];
+    : memberTypeCategory(opts.member, opts.category);
+  if (typeKey && audiences[typeKey]) return true;
+  const ids = memberActivityIds(opts.member);
+  return (audiences.activityIds || []).some((id) => ids.has(String(id)));
 }
 
 function sortedWindows(windows = []) {
@@ -220,7 +182,7 @@ function sortedWindows(windows = []) {
     .map((item) => item.window);
 }
 
-function resolveFeeWindow(competition = {}, now = new Date()) {
+function resolveFeeWindow(competition = {}, now = new Date(), opts = {}) {
   const schedule = sanitizeFeeSchedule(competition.feeSchedule);
   const closeAt = parseWhen(competition.registrationCloseAt);
   const t = now.getTime();
@@ -238,6 +200,7 @@ function resolveFeeWindow(competition = {}, now = new Date()) {
 
   const active = sortedWindows(schedule.windows.filter((window) => window.enabled));
   for (const window of active) {
+    if (!windowMatchesMember(window, opts)) continue;
     const untilDate = parseWhen(window.until);
     if (untilDate) {
       if (t <= untilDate.getTime()) {
@@ -273,7 +236,7 @@ function quoteCompetitionFee(competition = {}, opts = {}) {
   const now = opts.now || new Date();
   const baseFee = Math.max(0, Math.round(Number(competition.fee) || 0));
   const schedule = sanitizeFeeSchedule(competition.feeSchedule);
-  const window = resolveFeeWindow(competition, now);
+  const window = resolveFeeWindow(competition, now, opts);
   const adjustments = [];
   let payable = baseFee;
 
@@ -297,26 +260,12 @@ function quoteCompetitionFee(competition = {}, opts = {}) {
     payable = next.payable;
   }
 
-  const audience = resolveAudienceDiscount(schedule, opts);
-  if (audience) {
-    const next = applyDiscount(payable, audience.percent);
-    adjustments.push({
-      key: audience.key,
-      label: `${audience.label} −${audience.percent}%`,
-      percent: -audience.percent,
-      amount: -next.amount,
-    });
-    payable = next.payable;
-  }
-
   return {
     baseFee,
     payableFee: payable,
     window: window.key,
     windowLabel: window.label,
     until: window.until || null,
-    isJunior: audience?.key === 'junior',
-    audience: audience ? audience.key : null,
     adjustments,
     schedule,
   };
@@ -348,12 +297,12 @@ function chargeableFee(competition, member, { category, quotedFee } = {}) {
 
 module.exports = {
   GROUP_KEYS,
-  GROUP_LABELS,
   emptyFeeSchedule,
   emptyFeeWindow,
   sanitizeFeeSchedule,
   isJuniorAthlete,
   memberTypeCategory,
+  windowMatchesMember,
   resolveFeeWindow,
   quoteCompetitionFee,
   previewFeeSchedule,

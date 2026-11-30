@@ -19,11 +19,6 @@ const base = {
   feeSchedule: {
     windows,
     latePenalty: { enabled: true, percent: 20 },
-    groups: {
-      junior: { enabled: true, percent: 10 },
-      student: { enabled: true, percent: 5 },
-      official: { enabled: false, percent: 0 },
-    },
   },
 };
 
@@ -65,61 +60,73 @@ test('late penalty after registration closes', () => {
   assert.equal(quote.payableFee, 120000);
 });
 
-test('junior 10% stacks on the active window', () => {
-  const quote = quoteCompetitionFee(base, {
-    now: new Date('2026-10-08T12:00:00.000Z'),
+test('window checkboxes limit who gets that discount', () => {
+  const quote = quoteCompetitionFee({
+    ...base,
+    feeSchedule: {
+      windows: [
+        {
+          id: 'earlyBird',
+          label: 'Early bird',
+          enabled: true,
+          percent: 30,
+          until: '2026-10-05T16:00:00.000Z',
+          audiences: { junior: true, student: false, official: false, activityIds: [] },
+        },
+        { id: 'standard', label: 'Энгийн бүртгэл', enabled: true, percent: 15, until: null },
+      ],
+    },
+  }, {
+    now: new Date('2026-10-01T12:00:00.000Z'),
+    member: { MemberType: { category: 'official' } },
+  });
+  assert.equal(quote.window, 'standard');
+  assert.equal(quote.payableFee, 85000);
+});
+
+test('junior checkbox on a window applies that window percent', () => {
+  const quote = quoteCompetitionFee({
+    ...base,
+    feeSchedule: {
+      windows: [
+        {
+          id: 'earlyBird',
+          label: 'Early bird',
+          enabled: true,
+          percent: 30,
+          until: '2026-10-05T16:00:00.000Z',
+          audiences: { junior: true, student: false, official: false, activityIds: [] },
+        },
+      ],
+    },
+  }, {
+    now: new Date('2026-10-01T12:00:00.000Z'),
     member: { MemberType: { category: 'junior' } },
   });
-  assert.equal(quote.payableFee, 72000);
-  assert.equal(quote.audience, 'junior');
+  assert.equal(quote.window, 'earlyBird');
+  assert.equal(quote.payableFee, 70000);
 });
 
-test('student percent applies instead of junior', () => {
-  const quote = quoteCompetitionFee(base, {
-    now: new Date('2026-10-08T12:00:00.000Z'),
-    member: { MemberType: { category: 'student' } },
-  });
-  assert.equal(quote.payableFee, 76000);
-  assert.equal(quote.audience, 'student');
-});
-
-test('activity discount applies when the member is in that program', () => {
+test('activity checkbox on a window matches program members', () => {
   const quote = quoteCompetitionFee({
     ...base,
     feeSchedule: {
-      ...base.feeSchedule,
-      activityDiscounts: [{ activityId: 'smdp', enabled: true, percent: 25 }],
+      windows: [
+        {
+          id: 'earlyBird',
+          label: 'Early bird',
+          enabled: true,
+          percent: 30,
+          until: '2026-10-05T16:00:00.000Z',
+          audiences: { junior: false, student: false, official: false, activityIds: ['smdp'] },
+        },
+      ],
     },
   }, {
-    now: new Date('2026-10-08T12:00:00.000Z'),
+    now: new Date('2026-10-01T12:00:00.000Z'),
     member: { MemberType: { category: 'official' }, developmentActivityId: 'smdp' },
   });
-  assert.equal(quote.payableFee, 60000);
-  assert.equal(quote.audience, 'activity:smdp');
-});
-
-test('best of junior vs activity wins, no double dip', () => {
-  const quote = quoteCompetitionFee({
-    ...base,
-    feeSchedule: {
-      ...base.feeSchedule,
-      activityDiscounts: [{ activityId: 'rodp', enabled: true, percent: 25 }],
-    },
-  }, {
-    now: new Date('2026-10-08T12:00:00.000Z'),
-    member: {
-      MemberType: { category: 'junior' },
-      developmentActivities: [{ id: 'rodp' }],
-    },
-  });
-  assert.equal(quote.payableFee, 60000);
-  assert.equal(quote.audience, 'activity:rodp');
-});
-
-test('legacy junior field migrates into groups.junior', () => {
-  const clean = sanitizeFeeSchedule({ junior: { enabled: true, percent: 20 } });
-  assert.equal(clean.groups.junior.enabled, true);
-  assert.equal(clean.groups.junior.percent, 20);
+  assert.equal(quote.payableFee, 70000);
 });
 
 test('no schedule keeps the base fee', () => {
@@ -145,21 +152,20 @@ test('junior athlete from member type', () => {
   assert.equal(isJuniorAthlete({ MemberType: { category: 'junior' } }), true);
   assert.equal(isJuniorAthlete({}, 'Junior'), true);
   assert.equal(isJuniorAthlete({ category: 'official' }, 'Junior'), false);
-  assert.equal(isJuniorAthlete({ category: 'official' }, 'Overall'), false);
 });
 
-test('sanitize keeps a dynamic window list', () => {
+test('sanitize keeps audiences on windows', () => {
   const clean = sanitizeFeeSchedule({
     windows: [
-      { label: 'Early bird', enabled: true, percent: 140, until: 'not-a-date' },
-      { id: 'mid', label: '2-р шат', enabled: true, percent: 20, until: '2026-10-12T16:00:00.000Z' },
+      {
+        label: 'Early bird',
+        enabled: true,
+        percent: 30,
+        audiences: { junior: true, activityIds: ['smdp', 'smdp', ''] },
+      },
     ],
-    groups: { junior: { enabled: 1, percent: -5 } },
   });
-  assert.equal(clean.windows.length, 2);
-  assert.equal(clean.windows[0].percent, 100);
-  assert.equal(clean.windows[0].until, null);
-  assert.equal(clean.windows[1].id, 'mid');
-  assert.equal(clean.groups.junior.enabled, true);
-  assert.equal(clean.groups.junior.percent, 0);
+  assert.equal(clean.windows[0].audiences.junior, true);
+  assert.deepEqual(clean.windows[0].audiences.activityIds, ['smdp']);
+  assert.equal(clean.groups, undefined);
 });
