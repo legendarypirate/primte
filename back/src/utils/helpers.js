@@ -280,16 +280,41 @@ function squadStageNames(competition, stageNumbers) {
     });
 }
 
+function competitionDateKey(value) {
+  if (!value) return '';
+  const match = String(value).trim().match(/^(\d{4})[.-](\d{2})[.-](\d{2})/);
+  if (match) return `${match[1]}-${match[2]}-${match[3]}`;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function defaultSquadWindow(index) {
+  const startHour = 9 + (index % 3) * 4;
+  return {
+    timeStart: `${String(startHour).padStart(2, '0')}:00`,
+    timeEnd: `${String(startHour + 4).padStart(2, '0')}:00`,
+  };
+}
+
 function decorateCompetitionSquad(competition, row, index) {
   const stageNumbers = [...new Set((Array.isArray(row?.stageNumbers) ? row.stageNumbers : [])
     .map((n) => Number(n))
     .filter((n) => n > 0))];
+  const date = String(row?.date || '').trim() || competitionDateKey(competition?.eventDate);
+  let timeStart = String(row?.timeStart || '').trim();
+  let timeEnd = String(row?.timeEnd || '').trim();
+  if (!timeStart && !timeEnd) {
+    const window = defaultSquadWindow(index);
+    timeStart = window.timeStart;
+    timeEnd = window.timeEnd;
+  }
   return {
     label: String(row?.label || '').trim() || `SQ${index + 1}`,
-    dayLabel: String(row?.dayLabel || '').trim(),
-    date: String(row?.date || '').trim(),
-    timeStart: String(row?.timeStart || '').trim(),
-    timeEnd: String(row?.timeEnd || '').trim(),
+    dayLabel: String(row?.dayLabel || '').trim() || (date ? 'Day 1' : ''),
+    date,
+    timeStart,
+    timeEnd,
     finalDayStart: String(row?.finalDayStart || '').trim(),
     finalDayEnd: String(row?.finalDayEnd || '').trim(),
     stageNumbers,
@@ -308,16 +333,7 @@ function effectiveCompetitionSquads(competition) {
   const stageNumbers = stages.map((row) => Number(row.number)).filter((n) => n > 0);
   return Array.from({ length: count }, (_, index) => decorateCompetitionSquad(
     competition,
-    {
-      label: `SQ${index + 1}`,
-      dayLabel: '',
-      date: '',
-      timeStart: '',
-      timeEnd: '',
-      finalDayStart: '',
-      finalDayEnd: '',
-      stageNumbers,
-    },
+    { label: `SQ${index + 1}`, stageNumbers },
     index
   ));
 }
