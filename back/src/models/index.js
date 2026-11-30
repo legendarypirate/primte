@@ -8,6 +8,7 @@ const DevelopmentActivity = require('./developmentActivity');
 const MemberDevelopmentActivity = require('./memberDevelopmentActivity');
 const MatchType = require('./matchType');
 const Division = require('./division');
+const PersonCategory = require('./personCategory');
 const CompetitionLevel = require('./competitionLevel');
 
 const Product = require('./product');
@@ -166,6 +167,7 @@ module.exports = {
   MemberDevelopmentActivity,
   MatchType,
   Division,
+  PersonCategory,
   CompetitionLevel,
   Product,
   ProductCategory,

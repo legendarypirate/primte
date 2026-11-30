@@ -23,6 +23,7 @@ const Competition = sequelize.define('Competition', {
   matchTypeIds: { type: DataTypes.JSONB, defaultValue: [], field: 'match_type_ids' },
   divisionIds: { type: DataTypes.JSONB, defaultValue: [], field: 'division_ids' },
   categories: { type: DataTypes.JSONB, defaultValue: [] },
+  divisionCategories: { type: DataTypes.JSONB, defaultValue: [], field: 'division_categories' },
   squads: { type: DataTypes.JSONB, defaultValue: [] },
   schedule: { type: DataTypes.JSONB, defaultValue: [] },
   about: { type: DataTypes.TEXT },

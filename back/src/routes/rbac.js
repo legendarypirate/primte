@@ -1,6 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const { Role, Admin, MemberType, DevelopmentActivity, MatchType, Division, CompetitionLevel, Competition } = require('../models');
+const { Role, Admin, MemberType, DevelopmentActivity, MatchType, Division, PersonCategory, CompetitionLevel, Competition } = require('../models');
+const { ensurePersonCategories, serializePersonCategory } = require('../domain/personCategories');
 const { requireAdmin, requirePermission, requireAnyPermission, serializeAdmin } = require('../middleware/auth');
 const { PERMISSIONS, groupedPermissions, catalogs, sanitizePermissions, KIND_META } = require('../rbac/catalog');
 const { refreshCache } = require('../services/rbacService');
@@ -273,6 +274,71 @@ router.delete('/divisions/:id', requirePermission('divisions.manage'), async (re
   if (!division) return res.status(404).json({ message: 'Division олдсонгүй.' });
   await stripDivisionFromTypes(division.id);
   await division.destroy();
+  res.json({ ok: true });
+});
+
+const categoryManage = requireAnyPermission('match_types.manage', 'divisions.manage');
+
+router.get('/person-categories', categoryManage, async (_req, res) => {
+  const categories = await ensurePersonCategories();
+  res.json({ categories: categories.map(serializePersonCategory) });
+});
+
+router.post('/person-categories', categoryManage, async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  if (!name) return res.status(400).json({ message: 'Нэр шаардлагатай.' });
+  const maxOrder = await PersonCategory.max('sortOrder');
+  const sortOrder = Number.isFinite(Number(req.body?.sortOrder))
+    ? Number(req.body.sortOrder)
+    : (Number(maxOrder) || 0) + 1;
+  const code = String(req.body?.code || name)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '') || `cat_${Date.now()}`;
+  const category = await PersonCategory.create({
+    code,
+    name,
+    comment: req.body?.comment || null,
+    gender: req.body?.gender || null,
+    ageRule: req.body?.ageRule || null,
+    ageLimit: req.body?.ageLimit != null ? Number(req.body.ageLimit) : null,
+    electCode: req.body?.electCode || null,
+    fallbackCode: req.body?.fallbackCode || null,
+    isSystem: false,
+    sortOrder,
+  });
+  res.status(201).json({ category: serializePersonCategory(category) });
+});
+
+router.put('/person-categories/:id', categoryManage, async (req, res) => {
+  const category = await PersonCategory.findByPk(req.params.id);
+  if (!category) return res.status(404).json({ message: 'Категори олдсонгүй.' });
+  const patch = {
+    comment: req.body.comment ?? category.comment,
+    sortOrder: req.body.sortOrder != null && Number.isFinite(Number(req.body.sortOrder))
+      ? Number(req.body.sortOrder)
+      : category.sortOrder,
+  };
+  if (!category.isSystem) {
+    const name = req.body.name != null ? String(req.body.name).trim() : category.name;
+    if (!name) return res.status(400).json({ message: 'Нэр шаардлагатай.' });
+    patch.name = name;
+    patch.gender = req.body.gender ?? category.gender;
+    patch.ageRule = req.body.ageRule ?? category.ageRule;
+    patch.ageLimit = req.body.ageLimit != null ? Number(req.body.ageLimit) : category.ageLimit;
+    patch.electCode = req.body.electCode ?? category.electCode;
+    patch.fallbackCode = req.body.fallbackCode ?? category.fallbackCode;
+  }
+  await category.update(patch);
+  res.json({ category: serializePersonCategory(category) });
+});
+
+router.delete('/person-categories/:id', categoryManage, async (req, res) => {
+  const category = await PersonCategory.findByPk(req.params.id);
+  if (!category) return res.status(404).json({ message: 'Категори олдсонгүй.' });
+  if (category.isSystem) return res.status(400).json({ message: 'IPSC дүрмийн категорийг устгах боломжгүй.' });
+  await category.destroy();
   res.json({ ok: true });
 });
 

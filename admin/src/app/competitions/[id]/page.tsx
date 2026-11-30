@@ -33,6 +33,16 @@ import { emptyFeeSchedule, parseFeeSchedule, FeeScheduleEditor, type FeeSchedule
 
 type Division = { id: string; abbreviation: string; name: string };
 type MatchType = { id: string; name: string; divisionIds?: string[] };
+type PersonCategory = {
+  id: string;
+  name: string;
+  code?: string;
+  comment?: string;
+  ruleLabel?: string;
+  electName?: string;
+  fallbackName?: string;
+};
+type DivisionCategoryRow = { divisionId: string; categoryIds: string[] };
 type CompetitionLevel = { id: string; name: string; rank?: number };
 type SquadRow = { label: string; dayLabel: string; date: string; timeStart: string; timeEnd: string; finalDayStart: string; finalDayEnd: string };
 type ScheduleRow = { day: string; stages: string; date: string; squads: string };
@@ -80,6 +90,7 @@ type CompetitionForm = {
   matchTypeIds: string[];
   divisionIds: string[];
   categories: string[];
+  divisionCategories: DivisionCategoryRow[];
   requirements: string[];
   refundPolicy: string[];
   squads: SquadRow[];
@@ -110,13 +121,34 @@ const emptyForm: CompetitionForm = {
   location: "", organizer: "", capacity: 50, fee: 0, feeSchedule: emptyFeeSchedule(), level: "", competitionLevelId: "", stageCount: 0, minShots: 0, status: "upcoming",
   about: "", prizes: "", rules: "", extraInfo: "", mdName: "", mdPhone: "", mdEmail: "",
   squadCapacity: 8, squadsPerShift: 3, lateRegistrationNote: "", imageUrl: "",
-  matchTypeIds: [], divisionIds: [], categories: ["Overall", "Lady", "Junior", "Senior"], requirements: [], refundPolicy: [],
+  matchTypeIds: [], divisionIds: [], categories: [], divisionCategories: [], requirements: [], refundPolicy: [],
   squads: [], schedule: [], facts: [], tags: [],
 };
 
 const defaultFact = (): FactRow => ({ icon: "group", title: "", body: "" });
 
-const CATEGORY_OPTIONS = ["Overall", "Lady", "Junior", "Senior"] as const;
+function parseDivisionCategories(
+  competition: { divisionIds?: string[]; categories?: string[]; divisionCategories?: DivisionCategoryRow[] },
+  personCategories: PersonCategory[]
+): DivisionCategoryRow[] {
+  const divisionIds = competition.divisionIds || [];
+  if (Array.isArray(competition.divisionCategories) && competition.divisionCategories.length) {
+    return divisionIds.map((divisionId) => {
+      const row = competition.divisionCategories?.find((item) => item.divisionId === divisionId);
+      return { divisionId, categoryIds: row?.categoryIds || [] };
+    });
+  }
+  const byName = new Map(personCategories.map((item) => [item.name.toLowerCase(), item.id]));
+  const byCode = new Map(personCategories.map((item) => [String(item.code || "").toLowerCase(), item.id]));
+  const legacyIds = (competition.categories || [])
+    .map((name) => {
+      const key = String(name).toLowerCase();
+      return byName.get(key) || byCode.get(key === "overall" ? "uncategorized" : key);
+    })
+    .filter((id): id is string => Boolean(id));
+  const categoryIds = legacyIds.length ? legacyIds : personCategories.map((item) => item.id);
+  return divisionIds.map((divisionId) => ({ divisionId, categoryIds }));
+}
 
 function toLocalInput(value?: string | null) {
   if (!value) return "";
@@ -159,6 +191,7 @@ export default function CompetitionDetailPage() {
   const [matchTypes, setMatchTypes] = useState<MatchType[]>([]);
   const [levels, setLevels] = useState<CompetitionLevel[]>([]);
   const [activities, setActivities] = useState<ActivityOption[]>([]);
+  const [personCategories, setPersonCategories] = useState<PersonCategory[]>([]);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [joined, setJoined] = useState(0);
   const [published, setPublished] = useState(false);
@@ -170,10 +203,11 @@ export default function CompetitionDetailPage() {
   const load = useCallback(async () => {
     const [compRes, lookupRes, regRes] = await Promise.all([
       api<{ competition: CompetitionForm & { joined?: number; matchTypeId?: string; published?: boolean; competitionLevelId?: string } }>(`/api/admin/competitions/${id}`),
-      api<{ divisions: Division[]; matchTypes: MatchType[]; competitionLevels?: CompetitionLevel[]; activities?: ActivityOption[] }>("/api/admin/lookups"),
+      api<{ divisions: Division[]; matchTypes: MatchType[]; competitionLevels?: CompetitionLevel[]; activities?: ActivityOption[]; personCategories?: PersonCategory[] }>("/api/admin/lookups"),
       api<{ registrations: Registration[] }>(`/api/admin/competitions/${id}/registrations`),
     ]);
     const c = compRes.competition;
+    const loadedCategories = lookupRes.personCategories || [];
     setForm({
       title: c.title || "",
       subtitle: c.subtitle || "",
@@ -204,7 +238,8 @@ export default function CompetitionDetailPage() {
       imageUrl: c.imageUrl || "",
       matchTypeIds: c.matchTypeIds?.length ? c.matchTypeIds : (c.matchTypeId ? [c.matchTypeId] : []),
       divisionIds: c.divisionIds || [],
-      categories: c.categories?.length ? c.categories : emptyForm.categories,
+      categories: c.categories || [],
+      divisionCategories: parseDivisionCategories(c, loadedCategories),
       requirements: c.requirements || [],
       refundPolicy: c.refundPolicy || [],
       squads: (c.squads as SquadRow[])?.length ? (c.squads as SquadRow[]) : [],
@@ -222,6 +257,7 @@ export default function CompetitionDetailPage() {
     setMatchTypes(lookupRes.matchTypes);
     setLevels(lookupRes.competitionLevels || []);
     setActivities((lookupRes.activities || []).map((item) => ({ id: item.id, name: item.name })));
+    setPersonCategories(loadedCategories);
     setRegistrations(regRes.registrations);
     setLoading(false);
   }, [id]);
@@ -301,30 +337,45 @@ export default function CompetitionDetailPage() {
         ? f.matchTypeIds.filter((id) => id !== matchTypeId)
         : [...f.matchTypeIds, matchTypeId];
       const allowed = allowedDivisionIds(matchTypeIds);
+      const divisionIds = f.divisionIds.filter((id) => allowed.has(id));
       return {
         ...f,
         matchTypeIds,
-        divisionIds: f.divisionIds.filter((id) => allowed.has(id)),
+        divisionIds,
+        divisionCategories: f.divisionCategories.filter((row) => divisionIds.includes(row.divisionId)),
       };
     });
   }
 
   function toggleDivision(divisionId: string) {
-    setForm((f) => ({
-      ...f,
-      divisionIds: f.divisionIds.includes(divisionId)
+    setForm((f) => {
+      const selected = f.divisionIds.includes(divisionId);
+      const divisionIds = selected
         ? f.divisionIds.filter((d) => d !== divisionId)
-        : [...f.divisionIds, divisionId],
-    }));
+        : [...f.divisionIds, divisionId];
+      const divisionCategories = selected
+        ? f.divisionCategories.filter((row) => row.divisionId !== divisionId)
+        : [
+            ...f.divisionCategories.filter((row) => row.divisionId !== divisionId),
+            { divisionId, categoryIds: personCategories.map((item) => item.id) },
+          ];
+      return { ...f, divisionIds, divisionCategories };
+    });
   }
 
-  function toggleCategory(name: string) {
-    setForm((f) => ({
-      ...f,
-      categories: f.categories.includes(name)
-        ? f.categories.filter((c) => c !== name)
-        : [...f.categories, name],
-    }));
+  function toggleDivisionCategory(divisionId: string, categoryId: string) {
+    setForm((f) => {
+      const current = f.divisionCategories.find((row) => row.divisionId === divisionId);
+      const categoryIds = current?.categoryIds || [];
+      const nextIds = categoryIds.includes(categoryId)
+        ? categoryIds.filter((id) => id !== categoryId)
+        : [...categoryIds, categoryId];
+      const divisionCategories = [
+        ...f.divisionCategories.filter((row) => row.divisionId !== divisionId),
+        { divisionId, categoryIds: nextIds },
+      ];
+      return { ...f, divisionCategories };
+    });
   }
 
   function listField(key: "requirements" | "refundPolicy", value: string) {
@@ -333,11 +384,6 @@ export default function CompetitionDetailPage() {
       [key]: value.split("\n").map((s) => s.trim()).filter(Boolean),
     }));
   }
-
-  const categoryChoices = useMemo(() => {
-    const extras = form.categories.filter((c) => !CATEGORY_OPTIONS.includes(c as (typeof CATEGORY_OPTIONS)[number]));
-    return [...CATEGORY_OPTIONS, ...extras];
-  }, [form.categories]);
 
   const selectedMatchTypes = useMemo(
     () => matchTypes.filter((type) => form.matchTypeIds.includes(type.id)),
@@ -547,18 +593,65 @@ export default function CompetitionDetailPage() {
                     <div key={type.id} className="space-y-2">
                       <div className="text-sm font-medium">{type.name}</div>
                       {typeDivisions.length ? (
-                        <div className="flex flex-wrap gap-2">
-                          {typeDivisions.map((d) => (
-                            <Button
-                              key={d.id}
-                              type="button"
-                              size="sm"
-                              variant={form.divisionIds.includes(d.id) ? "default" : "outline"}
-                              onClick={() => toggleDivision(d.id)}
-                            >
-                              {d.abbreviation} — {d.name}
-                            </Button>
-                          ))}
+                        <div className="space-y-3">
+                          {typeDivisions.map((d) => {
+                            const selected = form.divisionIds.includes(d.id);
+                            const checkedIds = form.divisionCategories.find((row) => row.divisionId === d.id)?.categoryIds || [];
+                            return (
+                              <div
+                                key={d.id}
+                                className={cn(
+                                  "rounded-xl border p-3 space-y-3",
+                                  selected ? "border-primary/40 bg-primary/5" : "border-border"
+                                )}
+                              >
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant={selected ? "default" : "outline"}
+                                  onClick={() => toggleDivision(d.id)}
+                                >
+                                  {d.abbreviation} — {d.name}
+                                </Button>
+                                {selected && (
+                                  personCategories.length ? (
+                                    <div className="grid gap-2 sm:grid-cols-2">
+                                      {personCategories.map((cat) => (
+                                        <label
+                                          key={cat.id}
+                                          className="flex cursor-pointer items-start gap-2 rounded-lg border bg-background px-3 py-2 text-sm"
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            checked={checkedIds.includes(cat.id)}
+                                            onChange={() => toggleDivisionCategory(d.id, cat.id)}
+                                            className="mt-0.5 size-4 accent-primary"
+                                          />
+                                          <span>
+                                            <span className="font-medium">{cat.name}</span>
+                                            {cat.ruleLabel && (
+                                              <span className="block text-[11px] text-muted-foreground">{cat.ruleLabel}</span>
+                                            )}
+                                            {(cat.electName || cat.fallbackName) && (
+                                              <span className="block text-[11px] text-muted-foreground">
+                                                {cat.electName ? `Сонголт: ${cat.electName}` : ""}
+                                                {cat.electName && cat.fallbackName ? " · " : ""}
+                                                {cat.fallbackName ? `Хүрэлцэхгүй: ${cat.fallbackName}` : ""}
+                                              </span>
+                                            )}
+                                          </span>
+                                        </label>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                      <Link href="/match-types?tab=categories" className="text-primary underline">Категори</Link> нэмнэ үү.
+                                    </p>
+                                  )
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       ) : (
                         <p className="text-sm text-muted-foreground">Энэ төрөлд ангилал холбоогүй.</p>
@@ -567,25 +660,6 @@ export default function CompetitionDetailPage() {
                   ))}
                 </div>
               )}
-              <div className="space-y-2">
-                <Label>Категори</Label>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {categoryChoices.map((name) => (
-                    <label
-                      key={name}
-                      className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={form.categories.includes(name)}
-                        onChange={() => toggleCategory(name)}
-                        className="size-4 accent-primary"
-                      />
-                      {name}
-                    </label>
-                  ))}
-                </div>
-              </div>
             </CardContent>
           </Card>
         </TabsContent>

@@ -51,6 +51,7 @@ const { normalizeMemberTypeIds } = require('../domain/notices');
 const { toDateOnly, membershipDates } = require('../domain/dates');
 const { competitionLookupInclude } = require('../domain/competitions');
 const { sanitizeFeeSchedule } = require('../domain/fees');
+const { applyPersonCategoryFields, ensurePersonCategories, serializePersonCategory } = require('../domain/personCategories');
 const { resolveMemberNames } = require('../domain/names');
 const { deleteMember, deleteMembers } = require('../services/memberDelete');
 const { applyMemberParentMode } = require('../services/memberParent');
@@ -77,7 +78,7 @@ const {
 const COMPETITION_FIELDS = [
   'title', 'subtitle', 'eventDate', 'eventEndDate', 'registrationOpenAt', 'registrationCloseAt',
   'location', 'organizer', 'imageUrl', 'capacity', 'fee', 'feeSchedule', 'level', 'competitionLevelId', 'stageCount', 'minShots',
-  'matchTypeId', 'matchTypeIds', 'divisionIds', 'categories', 'squads', 'schedule', 'about', 'prizes', 'rules',
+  'matchTypeId', 'matchTypeIds', 'divisionIds', 'categories', 'divisionCategories', 'squads', 'schedule', 'about', 'prizes', 'rules',
   'requirements', 'refundPolicy', 'extraInfo', 'mdName', 'mdPhone', 'mdEmail', 'squadCapacity',
   'squadsPerShift', 'lateRegistrationNote', 'facts', 'tags', 'status',
 ];
@@ -121,13 +122,14 @@ const router = express.Router();
 router.use(requireAdmin);
 
 router.get('/lookups', async (_req, res) => {
-  const [roles, memberTypes, activities, divisions, matchTypes, competitionLevels] = await Promise.all([
+  const [roles, memberTypes, activities, divisions, matchTypes, competitionLevels, personCategories] = await Promise.all([
     Role.findAll({ where: { kind: 'admin' }, order: [['sortOrder', 'ASC']] }),
     MemberType.findAll({ order: [['sortOrder', 'ASC']] }),
     DevelopmentActivity.findAll({ order: [['sortOrder', 'ASC']] }),
     Division.findAll({ order: [['abbreviation', 'ASC']] }),
     MatchType.findAll({ order: [['name', 'ASC']] }),
     CompetitionLevel.findAll({ order: [['sortOrder', 'ASC'], ['rank', 'ASC'], ['name', 'ASC']] }),
+    ensurePersonCategories(),
   ]);
   res.json({
     roles,
@@ -141,6 +143,7 @@ router.get('/lookups', async (_req, res) => {
       divisionIds: Array.isArray(type.divisionIds) ? [...new Set(type.divisionIds.map((id) => String(id || '').trim()).filter(Boolean))] : [],
     })),
     competitionLevels,
+    personCategories: personCategories.map(serializePersonCategory),
     nextMemberCode: await nextStudentCode(),
   });
 });
@@ -908,7 +911,7 @@ router.get('/competitions/:id', requirePermission('competitions.view'), async (r
 });
 
 router.post('/competitions', requirePermission('competitions.manage'), async (req, res) => {
-  const data = await applyCompetitionLevelFields(await applyMatchTypeFields(sanitizeCompetitionInput(req.body)));
+  const data = await applyPersonCategoryFields(await applyCompetitionLevelFields(await applyMatchTypeFields(sanitizeCompetitionInput(req.body))));
   data.published = false;
   if (!data.status) data.status = 'upcoming';
   const competition = await Competition.create(data);
@@ -918,7 +921,7 @@ router.post('/competitions', requirePermission('competitions.manage'), async (re
 router.put('/competitions/:id', requirePermission('competitions.manage'), async (req, res) => {
   const competition = await Competition.findByPk(req.params.id);
   if (!competition) return res.status(404).json({ message: 'Тэмцээн олдсонгүй.' });
-  const data = await applyCompetitionLevelFields(await applyMatchTypeFields(sanitizeCompetitionInput(req.body)));
+  const data = await applyPersonCategoryFields(await applyCompetitionLevelFields(await applyMatchTypeFields(sanitizeCompetitionInput(req.body))));
   delete data.published;
   await competition.update(data);
   await competition.reload({ include: competitionIncludes });

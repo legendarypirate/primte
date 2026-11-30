@@ -249,6 +249,9 @@ function serializeCompetition(competition, req, extra = {}) {
     divisionIds: competition.divisionIds || [],
     divisions: extra.divisions || [],
     categories: competition.categories || [],
+    divisionCategories: Array.isArray(competition.divisionCategories) ? competition.divisionCategories : [],
+    personCategories: extra.personCategories || [],
+    eligibleCategories: extra.eligibleCategories || [],
     squads: (Array.isArray(competition.squads) ? competition.squads : []).filter(
       (s) => s && String(s.label || '').trim()
     ),

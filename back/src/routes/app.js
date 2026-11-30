@@ -29,6 +29,12 @@ const { parseGatePayload } = require('../domain/attendance');
 const { filterNoticesForTypeIds } = require('../domain/notices');
 const { publicCompetitionWhere, haltIfNotPublic, competitionLookupInclude } = require('../domain/competitions');
 const { chargeableFee } = require('../domain/fees');
+const {
+  ensurePersonCategories,
+  serializePersonCategory,
+  eligiblePersonCategories,
+  assertEligibleCategory,
+} = require('../domain/personCategories');
 const competitionIncludes = competitionLookupInclude({ MatchType, CompetitionLevel });
 const { applyGate, openSession, serializeSession, listPresentToday } = require('../services/attendanceService');
 const {
@@ -76,6 +82,10 @@ async function serializeCompetitionForMember(competition, req, memberId, extra =
       : null,
   ]);
   const requiredPermission = matchPermissionForCompetition(competition);
+  const catalog = extra.personCategories || await ensurePersonCategories();
+  const personCategories = catalog.map(serializePersonCategory);
+  const eligible = extra.eligibleCategories
+    || eligiblePersonCategories(catalog, extra.member || req.member, competition.eventDate).map((row) => row.name);
   return serializeCompetition(competition, req, {
     ...extra,
     joined,
@@ -85,6 +95,8 @@ async function serializeCompetitionForMember(competition, req, memberId, extra =
     registration,
     requiredPermission,
     canRegister: Boolean(registration) || memberHasPermission(req.member, requiredPermission),
+    personCategories,
+    eligibleCategories: eligible,
     divisions: divisions.map((d) => ({
       id: d.id,
       abbreviation: d.abbreviation,
@@ -92,6 +104,19 @@ async function serializeCompetitionForMember(competition, req, memberId, extra =
       description: d.description,
     })),
   });
+}
+
+function validatePersonCategoryChoice(competition, member, category, divisionId, catalog) {
+  try {
+    assertEligibleCategory(competition, member, category, {
+      divisionId,
+      categories: catalog,
+      matchDate: competition.eventDate,
+    });
+    return null;
+  } catch (error) {
+    return error;
+  }
 }
 
 function buildPaymentReference(competition, division, squadLabel, seq) {
@@ -222,6 +247,9 @@ router.post('/competitions/:id/register', async (req, res) => {
     return res.status(403).json({ message: 'Таны гишүүнчлэлийн түвшинд энэ тэмцээнд бүртгүүлэх эрхгүй.' });
   }
   const { divisionId, divisionAbbreviation, category, squadLabel, payNow = true } = req.body || {};
+  const catalog = await ensurePersonCategories();
+  const categoryError = validatePersonCategoryChoice(competition, req.member, category, divisionId, catalog);
+  if (categoryError) return res.status(categoryError.status || 400).json({ message: categoryError.message });
 
   let division = null;
   if (divisionId) {
@@ -326,6 +354,9 @@ router.post('/competitions/:id/register/qpay/confirm', async (req, res) => {
   if (haltIfNotPublic(competition, res)) return;
 
   const { divisionId, divisionAbbreviation, category, squadLabel } = req.body || {};
+  const catalog = await ensurePersonCategories();
+  const categoryError = validatePersonCategoryChoice(competition, req.member, category, divisionId, catalog);
+  if (categoryError) return res.status(categoryError.status || 400).json({ message: categoryError.message });
   let division = null;
   if (divisionId) {
     division = await Division.findByPk(divisionId);

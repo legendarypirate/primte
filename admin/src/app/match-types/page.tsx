@@ -18,9 +18,21 @@ import { FormDrawer } from "@/components/form-drawer";
 
 type MatchType = { id: string; name: string; comment?: string; divisionIds?: string[] };
 type Division = { id: string; abbreviation: string; name: string; description?: string };
+type PersonCategory = {
+  id: string;
+  name: string;
+  code?: string;
+  comment?: string;
+  ruleLabel?: string;
+  electName?: string;
+  fallbackName?: string;
+  isSystem?: boolean;
+  sortOrder?: number;
+};
 
 const emptyType = { name: "", comment: "", divisionIds: [] as string[] };
 const emptyDivision = { abbreviation: "", name: "", description: "", matchTypeIds: [] as string[] };
+const emptyCategory = { name: "", comment: "" };
 
 function toggleId(ids: string[], id: string) {
   return ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id];
@@ -45,6 +57,13 @@ export default function MatchSetupPage() {
   const [divOpen, setDivOpen] = useState(false);
   const [divSaving, setDivSaving] = useState(false);
 
+  const [categories, setCategories] = useState<PersonCategory[]>([]);
+  const [catQuery, setCatQuery] = useState("");
+  const [catForm, setCatForm] = useState(emptyCategory);
+  const [editingCat, setEditingCat] = useState<string | null>(null);
+  const [catOpen, setCatOpen] = useState(false);
+  const [catSaving, setCatSaving] = useState(false);
+
   async function loadTypes() {
     const data = await api<{ matchTypes: MatchType[] }>("/api/admin/match-types");
     setTypes(data.matchTypes);
@@ -55,18 +74,26 @@ export default function MatchSetupPage() {
     setDivisions(data.divisions);
   }
 
+  async function loadCategories() {
+    const data = await api<{ categories: PersonCategory[] }>("/api/admin/person-categories");
+    setCategories(data.categories);
+  }
+
   useEffect(() => {
     const requested = new URLSearchParams(window.location.search).get("tab");
     if (requested === "divisions" && can("divisions.manage")) setTab("divisions");
+    else if (requested === "categories") setTab("categories");
     else if (!can("match_types.manage") && can("divisions.manage")) setTab("divisions");
-    api<{ matchTypes?: MatchType[]; divisions?: Division[] }>("/api/admin/lookups")
+    api<{ matchTypes?: MatchType[]; divisions?: Division[]; personCategories?: PersonCategory[] }>("/api/admin/lookups")
       .then((data) => {
         if (data.matchTypes) setTypes(data.matchTypes);
         if (data.divisions) setDivisions(data.divisions);
+        if (data.personCategories) setCategories(data.personCategories);
       })
       .catch((e) => toast.error(e.message));
     if (can("match_types.manage")) loadTypes().catch((e) => toast.error(e.message));
     if (can("divisions.manage")) loadDivisions().catch((e) => toast.error(e.message));
+    loadCategories().catch((e) => toast.error(e.message));
   }, []);
 
   const typeTable = useClientTable(
@@ -80,10 +107,18 @@ export default function MatchSetupPage() {
     ),
     { resetKey: divQuery }
   );
+  const catTable = useClientTable(
+    useMemo(
+      () => categories.filter((item) => matchesQuery(catQuery, [item.name, item.comment])),
+      [categories, catQuery]
+    ),
+    { resetKey: catQuery }
+  );
 
   function setActiveTab(next: string) {
     setTab(next);
-    window.history.replaceState(null, "", next === "divisions" ? "/match-types?tab=divisions" : "/match-types");
+    const query = next === "types" ? "/match-types" : `/match-types?tab=${next}`;
+    window.history.replaceState(null, "", query);
   }
 
   function closeType() {
@@ -96,6 +131,12 @@ export default function MatchSetupPage() {
     setDivOpen(false);
     setEditingDiv(null);
     setDivForm(emptyDivision);
+  }
+
+  function closeCat() {
+    setCatOpen(false);
+    setEditingCat(null);
+    setCatForm(emptyCategory);
   }
 
   async function saveType() {
@@ -136,7 +177,26 @@ export default function MatchSetupPage() {
     }
   }
 
-  const showTabs = canTypes && canDivs;
+  async function saveCategory() {
+    if (!catForm.name.trim()) return toast.error("Нэр оруулна уу.");
+    setCatSaving(true);
+    try {
+      if (editingCat) {
+        await api(`/api/admin/person-categories/${editingCat}`, { method: "PUT", body: JSON.stringify(catForm) });
+      } else {
+        await api("/api/admin/person-categories", { method: "POST", body: JSON.stringify(catForm) });
+      }
+      toast.success("Хадгаллаа");
+      closeCat();
+      await loadCategories();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Алдаа");
+    } finally {
+      setCatSaving(false);
+    }
+  }
+
+  const showTabs = canTypes || canDivs;
 
   function linkedDivisionLabels(type: MatchType) {
     const ids = new Set(type.divisionIds || []);
@@ -152,7 +212,7 @@ export default function MatchSetupPage() {
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-heading text-3xl text-primary">Төрөл, ангилал</h1>
-          <p className="text-sm text-muted-foreground">Төрөл бүрт ангилал холбоно. Тэмцээнд төрөл сонгоход зөвхөн холбосон ангилал гарна.</p>
+          <p className="text-sm text-muted-foreground">Төрөлд ангилал холбоно. Хүний категори IPSC Individual Categories дүрмээр (нас, хүйс, шилжилт).</p>
         </div>
         {tab === "divisions" ? (
           canDivs && (
@@ -160,6 +220,10 @@ export default function MatchSetupPage() {
               <Plus className="size-4" /> Шинэ ангилал
             </Button>
           )
+        ) : tab === "categories" ? (
+          <Button onClick={() => { closeCat(); setCatOpen(true); }}>
+            <Plus className="size-4" /> Шинэ категори
+          </Button>
         ) : (
           canTypes && (
             <Button onClick={() => { closeType(); setTypeOpen(true); }}>
@@ -172,8 +236,9 @@ export default function MatchSetupPage() {
       <Tabs value={tab} onValueChange={(value) => setActiveTab(String(value))} className="gap-4">
         {showTabs && (
           <TabsList variant="line" className="mb-2">
-            <TabsTrigger value="types">Тоглолтын төрөл</TabsTrigger>
-            <TabsTrigger value="divisions">Ангилал</TabsTrigger>
+            {canTypes && <TabsTrigger value="types">Тоглолтын төрөл</TabsTrigger>}
+            {canDivs && <TabsTrigger value="divisions">Ангилал</TabsTrigger>}
+            <TabsTrigger value="categories">Категори</TabsTrigger>
           </TabsList>
         )}
 
@@ -307,6 +372,73 @@ export default function MatchSetupPage() {
             </DataTable>
           </TabsContent>
         )}
+
+        <TabsContent value="categories">
+          <DataTable
+            search={catQuery}
+            onSearchChange={setCatQuery}
+            searchPlaceholder="Категори хайх..."
+            unit="категори"
+            total={catTable.total}
+            page={catTable.page}
+            pageCount={catTable.pageCount}
+            onPageChange={catTable.setPage}
+            pageSize={catTable.pageSize}
+            onPageSizeChange={catTable.setPageSize}
+          >
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Нэр</TableHead>
+                  <TableHead>Дүрэм</TableHead>
+                  <TableHead>Сонголт / шилжилт</TableHead>
+                  <TableHead></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {catTable.visible.map((item) => (
+                  <TableRow key={item.id}>
+                    <TableCell>
+                      <div className="font-medium">{item.name}</div>
+                      {item.isSystem && <div className="text-[11px] text-muted-foreground">IPSC</div>}
+                    </TableCell>
+                    <TableCell className="max-w-sm whitespace-normal text-sm text-muted-foreground">
+                      {item.ruleLabel || item.comment || "—"}
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {[item.electName && `Сонголт: ${item.electName}`, item.fallbackName && `Хүрэлцэхгүй: ${item.fallbackName}`]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
+                    </TableCell>
+                    <TableCell>
+                      <ActionCell>
+                        <IconActionButton
+                          action="edit"
+                          onClick={() => {
+                            setEditingCat(item.id);
+                            setCatForm({ name: item.name, comment: item.comment || "" });
+                            setCatOpen(true);
+                          }}
+                        />
+                        {!item.isSystem && (
+                          <IconActionButton
+                            action="delete"
+                            onClick={async () => {
+                              if (!confirm("Устгах уу?")) return;
+                              await api(`/api/admin/person-categories/${item.id}`, { method: "DELETE" });
+                              loadCategories();
+                            }}
+                          />
+                        )}
+                      </ActionCell>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {catTable.visible.length === 0 && <TableEmpty colSpan={4}>Категори алга.</TableEmpty>}
+              </TableBody>
+            </Table>
+          </DataTable>
+        </TabsContent>
       </Tabs>
 
       <FormDrawer
@@ -397,6 +529,35 @@ export default function MatchSetupPage() {
           ) : (
             <p className="text-sm text-muted-foreground">Эхлээд тоглолтын төрөл нэмнэ үү.</p>
           )}
+        </div>
+      </FormDrawer>
+
+      <FormDrawer
+        open={catOpen}
+        onOpenChange={(next) => { if (!next) closeCat(); else setCatOpen(true); }}
+        title={editingCat ? "Категори засах" : "Шинэ категори"}
+        footer={
+          <>
+            <Button variant="outline" onClick={closeCat}>Болих</Button>
+            <Button onClick={saveCategory} disabled={catSaving}>
+              {catSaving ? "Хадгалж байна..." : editingCat ? "Шинэчлэх" : "Үүсгэх"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-1">
+          <Label>Нэр</Label>
+          <Input
+            autoFocus
+            value={catForm.name}
+            onChange={(e) => setCatForm({ ...catForm, name: e.target.value })}
+            placeholder="Lady, Grand Junior..."
+            disabled={Boolean(editingCat && categories.find((item) => item.id === editingCat)?.isSystem)}
+          />
+        </div>
+        <div className="space-y-1">
+          <Label>Comment</Label>
+          <Textarea value={catForm.comment} onChange={(e) => setCatForm({ ...catForm, comment: e.target.value })} />
         </div>
       </FormDrawer>
     </Shell>
