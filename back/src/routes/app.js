@@ -42,6 +42,8 @@ const {
   serializeProduct,
   serializeCompetition,
   competitionMatchTypeIds,
+  effectiveCompetitionSquads,
+  resolveSquadLabel,
   serializeRegistration,
   serializeTraining,
   serializePresentMember,
@@ -97,6 +99,7 @@ async function serializeCompetitionForMember(competition, req, memberId, extra =
     canRegister: Boolean(registration) || memberHasPermission(req.member, requiredPermission),
     personCategories,
     eligibleCategories: eligible,
+    squads: effectiveCompetitionSquads(competition),
     divisions: divisions.map((d) => ({
       id: d.id,
       abbreviation: d.abbreviation,
@@ -250,6 +253,9 @@ router.post('/competitions/:id/register', async (req, res) => {
   const catalog = await ensurePersonCategories();
   const categoryError = validatePersonCategoryChoice(competition, req.member, category, divisionId, catalog);
   if (categoryError) return res.status(categoryError.status || 400).json({ message: categoryError.message });
+  const squadChoice = resolveSquadLabel(competition, squadLabel);
+  if (squadChoice.error) return res.status(squadChoice.error.status).json({ message: squadChoice.error.message });
+  const resolvedSquadLabel = squadChoice.squadLabel;
 
   let division = null;
   if (divisionId) {
@@ -273,7 +279,7 @@ router.post('/competitions/:id/register', async (req, res) => {
   if (existing) {
     const updates = {};
     if (category !== undefined) updates.category = category;
-    if (squadLabel !== undefined) updates.squadLabel = squadLabel;
+    if (resolvedSquadLabel) updates.squadLabel = resolvedSquadLabel;
     if (division?.id) updates.divisionId = division.id;
     if (Object.keys(updates).length) await existing.update(updates);
     await existing.reload({ include: [Division] });
@@ -294,7 +300,7 @@ router.post('/competitions/:id/register', async (req, res) => {
   }
 
   const seq = joined + 1;
-  const paymentReference = buildPaymentReference(competition, division, squadLabel, seq);
+  const paymentReference = buildPaymentReference(competition, division, resolvedSquadLabel, seq);
   const status = shouldPayNow ? 'confirmed' : 'waitlist';
 
   let registration;
@@ -320,7 +326,7 @@ router.post('/competitions/:id/register', async (req, res) => {
         competitionId: competition.id,
         divisionId: division?.id || null,
         category: category || null,
-        squadLabel: squadLabel || null,
+        squadLabel: resolvedSquadLabel,
         status,
         paymentReference,
         quotedFee: payable,
@@ -357,6 +363,9 @@ router.post('/competitions/:id/register/qpay/confirm', async (req, res) => {
   const catalog = await ensurePersonCategories();
   const categoryError = validatePersonCategoryChoice(competition, req.member, category, divisionId, catalog);
   if (categoryError) return res.status(categoryError.status || 400).json({ message: categoryError.message });
+  const squadChoice = resolveSquadLabel(competition, squadLabel);
+  if (squadChoice.error) return res.status(squadChoice.error.status).json({ message: squadChoice.error.message });
+  const resolvedSquadLabel = squadChoice.squadLabel;
   let division = null;
   if (divisionId) {
     division = await Division.findByPk(divisionId);
@@ -393,14 +402,14 @@ router.post('/competitions/:id/register/qpay/confirm', async (req, res) => {
     if (joined >= competition.capacity) {
       return res.status(400).json({ message: 'Хүчин чадал дүүрсэн.' });
     }
-    const paymentReference = buildPaymentReference(competition, division, squadLabel, joined + 1);
+    const paymentReference = buildPaymentReference(competition, division, resolvedSquadLabel, joined + 1);
     const quotedFee = chargeableFee(competition, req.member, { category });
     registration = await Registration.create({
       memberId: req.member.id,
       competitionId: competition.id,
       divisionId: division?.id || null,
       category: category || null,
-      squadLabel: squadLabel || null,
+      squadLabel: resolvedSquadLabel,
       status: 'waitlist',
       paymentReference,
       quotedFee,
@@ -409,7 +418,7 @@ router.post('/competitions/:id/register/qpay/confirm', async (req, res) => {
   } else {
     const updates = {};
     if (category !== undefined) updates.category = category;
-    if (squadLabel !== undefined) updates.squadLabel = squadLabel;
+    if (resolvedSquadLabel) updates.squadLabel = resolvedSquadLabel;
     if (division?.id) updates.divisionId = division.id;
     if (registration.quotedFee == null) {
       updates.quotedFee = chargeableFee(competition, req.member, {

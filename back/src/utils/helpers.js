@@ -253,7 +253,7 @@ function serializeCompetition(competition, req, extra = {}) {
     divisionCategories: Array.isArray(competition.divisionCategories) ? competition.divisionCategories : [],
     personCategories: extra.personCategories || [],
     eligibleCategories: extra.eligibleCategories || [],
-    squads: (Array.isArray(competition.squads) ? competition.squads : []).filter(
+    squads: extra.squads || (Array.isArray(competition.squads) ? competition.squads : []).filter(
       (s) => s && String(s.label || '').trim()
     ),
     schedule: competition.schedule || [],
@@ -266,6 +266,37 @@ function serializeCompetition(competition, req, extra = {}) {
     requiredPermission: extra.requiredPermission || matchPermissionForCompetition(competition),
     canRegister: extra.canRegister,
   };
+}
+
+function effectiveCompetitionSquads(competition) {
+  const rows = Array.isArray(competition?.squads) ? competition.squads : [];
+  const named = rows
+    .map((row, index) => {
+      if (!row || typeof row !== 'object') return null;
+      const label = String(row.label || '').trim() || `SQ${index + 1}`;
+      return { ...row, label };
+    })
+    .filter(Boolean);
+  if (named.length) return named;
+  const count = Math.min(12, Math.max(1, Number(competition?.squadsPerShift) || 3));
+  return Array.from({ length: count }, (_, index) => ({
+    label: `SQ${index + 1}`,
+    dayLabel: '',
+    date: '',
+    timeStart: '',
+    timeEnd: '',
+    finalDayStart: '',
+    finalDayEnd: '',
+  }));
+}
+
+function resolveSquadLabel(competition, squadLabel) {
+  const wanted = String(squadLabel || '').trim();
+  const labels = effectiveCompetitionSquads(competition).map((row) => row.label);
+  if (!wanted) return { error: { status: 400, message: 'Скуад сонгоно уу.' } };
+  const match = labels.find((label) => label.toLowerCase() === wanted.toLowerCase());
+  if (!match) return { error: { status: 400, message: 'Сонгосон скуад олдсонгүй.' } };
+  return { squadLabel: match };
 }
 
 function serializeRegistration(registration) {
@@ -522,6 +553,8 @@ module.exports = {
   serializeProductCategory,
   serializeCompetition,
   competitionMatchTypeIds,
+  effectiveCompetitionSquads,
+  resolveSquadLabel,
   serializeRegistration,
   serializeTraining,
   serializeMember,

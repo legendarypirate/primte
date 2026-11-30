@@ -35,6 +35,7 @@ const {
   serializeNotice,
   serializeCompetition,
   competitionMatchTypeIds,
+  effectiveCompetitionSquads,
   formatDate,
   formatTime,
 } = require('../utils/helpers');
@@ -89,6 +90,7 @@ async function serializeParentCompetition(competition, req, children, extra = {}
       requiredPermission,
       canRegister: eligible.length > 0,
       member: quoteMember,
+      squads: effectiveCompetitionSquads(competition),
     }),
     eligibleChildren: eligible,
   };
