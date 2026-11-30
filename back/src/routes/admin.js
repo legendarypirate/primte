@@ -134,7 +134,12 @@ router.get('/lookups', async (_req, res) => {
     memberTypes,
     activities,
     divisions,
-    matchTypes,
+    matchTypes: matchTypes.map((type) => ({
+      id: type.id,
+      name: type.name,
+      comment: type.comment,
+      divisionIds: Array.isArray(type.divisionIds) ? [...new Set(type.divisionIds.map((id) => String(id || '').trim()).filter(Boolean))] : [],
+    })),
     competitionLevels,
     nextMemberCode: await nextStudentCode(),
   });

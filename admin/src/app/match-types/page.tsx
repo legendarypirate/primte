@@ -16,11 +16,15 @@ import { ActionCell, IconActionButton } from "@/components/icon-action-button";
 import { DataTable, TableEmpty, matchesQuery, useClientTable } from "@/components/data-table";
 import { FormDrawer } from "@/components/form-drawer";
 
-type MatchType = { id: string; name: string; comment?: string };
+type MatchType = { id: string; name: string; comment?: string; divisionIds?: string[] };
 type Division = { id: string; abbreviation: string; name: string; description?: string };
 
-const emptyType = { name: "", comment: "" };
-const emptyDivision = { abbreviation: "", name: "", description: "" };
+const emptyType = { name: "", comment: "", divisionIds: [] as string[] };
+const emptyDivision = { abbreviation: "", name: "", description: "", matchTypeIds: [] as string[] };
+
+function toggleId(ids: string[], id: string) {
+  return ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id];
+}
 
 export default function MatchSetupPage() {
   const canTypes = can("match_types.manage");
@@ -55,6 +59,12 @@ export default function MatchSetupPage() {
     const requested = new URLSearchParams(window.location.search).get("tab");
     if (requested === "divisions" && can("divisions.manage")) setTab("divisions");
     else if (!can("match_types.manage") && can("divisions.manage")) setTab("divisions");
+    api<{ matchTypes?: MatchType[]; divisions?: Division[] }>("/api/admin/lookups")
+      .then((data) => {
+        if (data.matchTypes) setTypes(data.matchTypes);
+        if (data.divisions) setDivisions(data.divisions);
+      })
+      .catch((e) => toast.error(e.message));
     if (can("match_types.manage")) loadTypes().catch((e) => toast.error(e.message));
     if (can("divisions.manage")) loadDivisions().catch((e) => toast.error(e.message));
   }, []);
@@ -99,7 +109,7 @@ export default function MatchSetupPage() {
       }
       toast.success("Хадгаллаа");
       closeType();
-      await loadTypes();
+      await Promise.all([loadTypes(), canDivs ? loadDivisions() : Promise.resolve()]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Алдаа");
     } finally {
@@ -118,7 +128,7 @@ export default function MatchSetupPage() {
       }
       toast.success("Хадгаллаа");
       closeDiv();
-      await loadDivisions();
+      await Promise.all([loadDivisions(), canTypes ? loadTypes() : Promise.resolve()]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Алдаа");
     } finally {
@@ -128,12 +138,21 @@ export default function MatchSetupPage() {
 
   const showTabs = canTypes && canDivs;
 
+  function linkedDivisionLabels(type: MatchType) {
+    const ids = new Set(type.divisionIds || []);
+    return divisions.filter((item) => ids.has(item.id)).map((item) => item.abbreviation);
+  }
+
+  function linkedTypeLabels(divisionId: string) {
+    return types.filter((type) => (type.divisionIds || []).includes(divisionId)).map((type) => type.name);
+  }
+
   return (
     <Shell>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-heading text-3xl text-primary">Төрөл, ангилал</h1>
-          <p className="text-sm text-muted-foreground">Тоглолтын төрөл болон ангиллыг эндээс нэмж, засварлана.</p>
+          <p className="text-sm text-muted-foreground">Төрөл бүрт ангилал холбоно. Тэмцээнд төрөл сонгоход зөвхөн холбосон ангилал гарна.</p>
         </div>
         {tab === "divisions" ? (
           canDivs && (
@@ -176,6 +195,7 @@ export default function MatchSetupPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Нэр</TableHead>
+                    <TableHead>Ангилал</TableHead>
                     <TableHead>Comment</TableHead>
                     <TableHead></TableHead>
                   </TableRow>
@@ -184,6 +204,9 @@ export default function MatchSetupPage() {
                   {typeTable.visible.map((item) => (
                     <TableRow key={item.id}>
                       <TableCell>{item.name}</TableCell>
+                      <TableCell>
+                        {linkedDivisionLabels(item).join(", ") || <span className="text-muted-foreground">Холбоогүй</span>}
+                      </TableCell>
                       <TableCell>{item.comment || "—"}</TableCell>
                       <TableCell>
                         <ActionCell>
@@ -191,7 +214,11 @@ export default function MatchSetupPage() {
                             action="edit"
                             onClick={() => {
                               setEditingType(item.id);
-                              setTypeForm({ name: item.name, comment: item.comment || "" });
+                              setTypeForm({
+                                name: item.name,
+                                comment: item.comment || "",
+                                divisionIds: item.divisionIds || [],
+                              });
                               setTypeOpen(true);
                             }}
                           />
@@ -207,7 +234,7 @@ export default function MatchSetupPage() {
                       </TableCell>
                     </TableRow>
                   ))}
-                  {typeTable.visible.length === 0 && <TableEmpty colSpan={3}>Тоглолтын төрөл алга.</TableEmpty>}
+                  {typeTable.visible.length === 0 && <TableEmpty colSpan={4}>Тоглолтын төрөл алга.</TableEmpty>}
                 </TableBody>
               </Table>
             </DataTable>
@@ -233,6 +260,7 @@ export default function MatchSetupPage() {
                   <TableRow>
                     <TableHead>Товчлол</TableHead>
                     <TableHead>Нэр</TableHead>
+                    <TableHead>Төрөл</TableHead>
                     <TableHead>Тайлбар</TableHead>
                     <TableHead></TableHead>
                   </TableRow>
@@ -242,6 +270,9 @@ export default function MatchSetupPage() {
                     <TableRow key={item.id}>
                       <TableCell>{item.abbreviation}</TableCell>
                       <TableCell>{item.name}</TableCell>
+                      <TableCell>
+                        {linkedTypeLabels(item.id).join(", ") || <span className="text-muted-foreground">Холбоогүй</span>}
+                      </TableCell>
                       <TableCell>{item.description || "—"}</TableCell>
                       <TableCell>
                         <ActionCell>
@@ -253,6 +284,7 @@ export default function MatchSetupPage() {
                                 abbreviation: item.abbreviation,
                                 name: item.name,
                                 description: item.description || "",
+                                matchTypeIds: types.filter((type) => (type.divisionIds || []).includes(item.id)).map((type) => type.id),
                               });
                               setDivOpen(true);
                             }}
@@ -269,7 +301,7 @@ export default function MatchSetupPage() {
                       </TableCell>
                     </TableRow>
                   ))}
-                  {divTable.visible.length === 0 && <TableEmpty colSpan={4}>Ангилал алга.</TableEmpty>}
+                  {divTable.visible.length === 0 && <TableEmpty colSpan={5}>Ангилал алга.</TableEmpty>}
                 </TableBody>
               </Table>
             </DataTable>
@@ -298,6 +330,27 @@ export default function MatchSetupPage() {
           <Label>Comment</Label>
           <Textarea value={typeForm.comment} onChange={(e) => setTypeForm({ ...typeForm, comment: e.target.value })} />
         </div>
+        <div className="space-y-2">
+          <Label>Ангилал холбох</Label>
+          {divisions.length ? (
+            <div className="grid gap-2">
+              {divisions.map((item) => (
+                <label key={item.id} className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={typeForm.divisionIds.includes(item.id)}
+                    onChange={() => setTypeForm({ ...typeForm, divisionIds: toggleId(typeForm.divisionIds, item.id) })}
+                    className="size-4 accent-primary"
+                  />
+                  <span className="font-medium">{item.abbreviation}</span>
+                  <span className="text-muted-foreground">— {item.name}</span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">Эхлээд ангилал нэмнэ үү.</p>
+          )}
+        </div>
       </FormDrawer>
 
       <FormDrawer
@@ -324,6 +377,26 @@ export default function MatchSetupPage() {
         <div className="space-y-1">
           <Label>Тайлбар</Label>
           <Textarea value={divForm.description} onChange={(e) => setDivForm({ ...divForm, description: e.target.value })} />
+        </div>
+        <div className="space-y-2">
+          <Label>Төрөл холбох</Label>
+          {types.length ? (
+            <div className="grid gap-2">
+              {types.map((item) => (
+                <label key={item.id} className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={divForm.matchTypeIds.includes(item.id)}
+                    onChange={() => setDivForm({ ...divForm, matchTypeIds: toggleId(divForm.matchTypeIds, item.id) })}
+                    className="size-4 accent-primary"
+                  />
+                  {item.name}
+                </label>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">Эхлээд тоглолтын төрөл нэмнэ үү.</p>
+          )}
         </div>
       </FormDrawer>
     </Shell>

@@ -158,26 +158,77 @@ router.delete('/development-activities/:id', requirePermission('activities.manag
   res.json({ ok: true });
 });
 
+function uniqueIds(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.map((id) => String(id || '').trim()).filter(Boolean))];
+}
+
+async function sanitizeDivisionIds(ids) {
+  const unique = uniqueIds(ids);
+  if (!unique.length) return [];
+  const rows = await Division.findAll({ where: { id: unique } });
+  const valid = new Set(rows.map((row) => row.id));
+  return unique.filter((id) => valid.has(id));
+}
+
+function serializeMatchType(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    comment: row.comment,
+    divisionIds: uniqueIds(row.divisionIds),
+  };
+}
+
+async function setDivisionMatchTypes(divisionId, matchTypeIds) {
+  const wanted = new Set(uniqueIds(matchTypeIds));
+  const types = await MatchType.findAll();
+  await Promise.all(types.map(async (type) => {
+    const current = uniqueIds(type.divisionIds);
+    const has = current.includes(divisionId);
+    const should = wanted.has(type.id);
+    if (has === should) return;
+    const next = should
+      ? [...current, divisionId]
+      : current.filter((id) => id !== divisionId);
+    await type.update({ divisionIds: next });
+  }));
+}
+
+async function stripDivisionFromTypes(divisionId) {
+  const types = await MatchType.findAll();
+  await Promise.all(types.map(async (type) => {
+    const current = uniqueIds(type.divisionIds);
+    if (!current.includes(divisionId)) return;
+    await type.update({ divisionIds: current.filter((id) => id !== divisionId) });
+  }));
+}
+
 router.get('/match-types', requirePermission('match_types.manage'), async (_req, res) => {
   const matchTypes = await MatchType.findAll({ order: [['name', 'ASC']] });
-  res.json({ matchTypes });
+  res.json({ matchTypes: matchTypes.map(serializeMatchType) });
 });
 
 router.post('/match-types', requirePermission('match_types.manage'), async (req, res) => {
   const { name, comment } = req.body || {};
   if (!name) return res.status(400).json({ message: 'Нэр шаардлагатай.' });
-  const matchType = await MatchType.create({ name, comment });
-  res.status(201).json({ matchType });
+  const divisionIds = await sanitizeDivisionIds(req.body?.divisionIds);
+  const matchType = await MatchType.create({ name, comment, divisionIds });
+  res.status(201).json({ matchType: serializeMatchType(matchType) });
 });
 
 router.put('/match-types/:id', requirePermission('match_types.manage'), async (req, res) => {
   const matchType = await MatchType.findByPk(req.params.id);
   if (!matchType) return res.status(404).json({ message: 'Match type олдсонгүй.' });
-  await matchType.update({
+  const patch = {
     name: req.body.name ?? matchType.name,
     comment: req.body.comment ?? matchType.comment,
-  });
-  res.json({ matchType });
+  };
+  if ('divisionIds' in (req.body || {})) {
+    patch.divisionIds = await sanitizeDivisionIds(req.body.divisionIds);
+  }
+  await matchType.update(patch);
+  res.json({ matchType: serializeMatchType(matchType) });
 });
 
 router.delete('/match-types/:id', requirePermission('match_types.manage'), async (req, res) => {
@@ -197,6 +248,9 @@ router.post('/divisions', requirePermission('divisions.manage'), async (req, res
   if (!abbreviation) return res.status(400).json({ message: 'Товчлол шаардлагатай.' });
   if (!name) return res.status(400).json({ message: 'Нэр шаардлагатай.' });
   const division = await Division.create({ abbreviation, name, description });
+  if (Array.isArray(req.body?.matchTypeIds)) {
+    await setDivisionMatchTypes(division.id, req.body.matchTypeIds);
+  }
   res.status(201).json({ division });
 });
 
@@ -208,12 +262,16 @@ router.put('/divisions/:id', requirePermission('divisions.manage'), async (req, 
     name: req.body.name ?? division.name,
     description: req.body.description ?? division.description,
   });
+  if (Array.isArray(req.body?.matchTypeIds)) {
+    await setDivisionMatchTypes(division.id, req.body.matchTypeIds);
+  }
   res.json({ division });
 });
 
 router.delete('/divisions/:id', requirePermission('divisions.manage'), async (req, res) => {
   const division = await Division.findByPk(req.params.id);
   if (!division) return res.status(404).json({ message: 'Division олдсонгүй.' });
+  await stripDivisionFromTypes(division.id);
   await division.destroy();
   res.json({ ok: true });
 });

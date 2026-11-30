@@ -32,7 +32,7 @@ import { cn } from "@/lib/utils";
 import { emptyFeeSchedule, parseFeeSchedule, FeeScheduleEditor, type FeeSchedule, type ActivityOption } from "@/components/fee-schedule-editor";
 
 type Division = { id: string; abbreviation: string; name: string };
-type MatchType = { id: string; name: string };
+type MatchType = { id: string; name: string; divisionIds?: string[] };
 type CompetitionLevel = { id: string; name: string; rank?: number };
 type SquadRow = { label: string; dayLabel: string; date: string; timeStart: string; timeEnd: string; finalDayStart: string; finalDayEnd: string };
 type ScheduleRow = { day: string; stages: string; date: string; squads: string };
@@ -286,13 +286,27 @@ export default function CompetitionDetailPage() {
     }
   }
 
+  function allowedDivisionIds(matchTypeIds: string[]) {
+    const ids = new Set<string>();
+    for (const type of matchTypes) {
+      if (!matchTypeIds.includes(type.id)) continue;
+      for (const divisionId of type.divisionIds || []) ids.add(divisionId);
+    }
+    return ids;
+  }
+
   function toggleMatchType(matchTypeId: string) {
-    setForm((f) => ({
-      ...f,
-      matchTypeIds: f.matchTypeIds.includes(matchTypeId)
+    setForm((f) => {
+      const matchTypeIds = f.matchTypeIds.includes(matchTypeId)
         ? f.matchTypeIds.filter((id) => id !== matchTypeId)
-        : [...f.matchTypeIds, matchTypeId],
-    }));
+        : [...f.matchTypeIds, matchTypeId];
+      const allowed = allowedDivisionIds(matchTypeIds);
+      return {
+        ...f,
+        matchTypeIds,
+        divisionIds: f.divisionIds.filter((id) => allowed.has(id)),
+      };
+    });
   }
 
   function toggleDivision(divisionId: string) {
@@ -324,6 +338,19 @@ export default function CompetitionDetailPage() {
     const extras = form.categories.filter((c) => !CATEGORY_OPTIONS.includes(c as (typeof CATEGORY_OPTIONS)[number]));
     return [...CATEGORY_OPTIONS, ...extras];
   }, [form.categories]);
+
+  const selectedMatchTypes = useMemo(
+    () => matchTypes.filter((type) => form.matchTypeIds.includes(type.id)),
+    [matchTypes, form.matchTypeIds]
+  );
+
+  const divisionsByType = useMemo(
+    () => selectedMatchTypes.map((type) => ({
+      type,
+      divisions: divisions.filter((division) => (type.divisionIds || []).includes(division.id)),
+    })),
+    [selectedMatchTypes, divisions]
+  );
 
   const filteredRegistrations = useMemo(() => {
     return registrations.filter((r) => {
@@ -497,22 +524,49 @@ export default function CompetitionDetailPage() {
 
         <TabsContent value="divisions" className="mt-2">
           <Card>
-            <CardHeader><CardTitle>Division сонгох</CardTitle></CardHeader>
+            <CardHeader>
+              <CardTitle>Division сонгох</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                Үндсэн хэсэгт сонгосон тоглолтын төрөлд холбосон ангилал энд гарна.
+              </p>
+            </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex flex-wrap gap-2">
-                {divisions.map((d) => (
-                  <Button
-                    key={d.id}
-                    type="button"
-                    size="sm"
-                    variant={form.divisionIds.includes(d.id) ? "default" : "outline"}
-                    onClick={() => toggleDivision(d.id)}
-                  >
-                    {d.abbreviation} — {d.name}
-                  </Button>
-                ))}
-                {!divisions.length && <p className="text-sm text-muted-foreground"><Link href="/match-types?tab=divisions" className="text-primary underline">Ангилал</Link> нэмнэ үү.</p>}
-              </div>
+              {!form.matchTypeIds.length ? (
+                <p className="text-sm text-muted-foreground">
+                  Эхлээд Үндсэн хэсэгт тоглолтын төрөл сонгоно уу.
+                </p>
+              ) : !divisionsByType.some((group) => group.divisions.length) ? (
+                <p className="text-sm text-muted-foreground">
+                  Сонгосон төрөлд ангилал холбоогүй байна.{" "}
+                  <Link href="/match-types" className="text-primary underline">Төрөл, ангилал</Link>
+                  {" "}хуудаснаа холбоно уу.
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  {divisionsByType.map(({ type, divisions: typeDivisions }) => (
+                    <div key={type.id} className="space-y-2">
+                      <div className="text-sm font-medium">{type.name}</div>
+                      {typeDivisions.length ? (
+                        <div className="flex flex-wrap gap-2">
+                          {typeDivisions.map((d) => (
+                            <Button
+                              key={d.id}
+                              type="button"
+                              size="sm"
+                              variant={form.divisionIds.includes(d.id) ? "default" : "outline"}
+                              onClick={() => toggleDivision(d.id)}
+                            >
+                              {d.abbreviation} — {d.name}
+                            </Button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">Энэ төрөлд ангилал холбоогүй.</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="space-y-2">
                 <Label>Категори</Label>
                 <div className="grid gap-2 sm:grid-cols-2">
