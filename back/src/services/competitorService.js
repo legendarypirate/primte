@@ -75,14 +75,23 @@ async function ensureMatchForCompetition(competition, transaction) {
       },
       { transaction }
     );
-    const stageCount = competition.stageCount || 6;
-    for (let i = 1; i <= stageCount; i++) {
+    const plan = Array.isArray(competition.stages) && competition.stages.length
+      ? competition.stages
+      : Array.from({ length: competition.stageCount || 6 }, (_, i) => ({
+          number: i + 1,
+          name: `Stage ${i + 1}`,
+          minShots: 0,
+        }));
+    for (const row of plan) {
+      const number = Number(row.number) || 0;
+      if (!number) continue;
       await Stage.create(
         {
           matchId: match.id,
-          number: i,
-          name: `Stage ${i}`,
+          number,
+          name: String(row.name || `Stage ${number}`).trim() || `Stage ${number}`,
           courseType: 'SHORT',
+          minimumRounds: Math.max(0, Math.round(Number(row.minShots) || 0)),
           maximumPoints: 100,
           status: 'WAITING',
         },

@@ -230,6 +230,7 @@ function serializeCompetition(competition, req, extra = {}) {
     ...levelFields,
     stageCount: competition.stageCount,
     minShots: competition.minShots,
+    stages: Array.isArray(competition.stages) ? competition.stages : [],
     about: competition.about,
     prizes: competition.prizes,
     rules: competition.rules,

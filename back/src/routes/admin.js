@@ -77,7 +77,7 @@ const {
 
 const COMPETITION_FIELDS = [
   'title', 'subtitle', 'eventDate', 'eventEndDate', 'registrationOpenAt', 'registrationCloseAt',
-  'location', 'organizer', 'imageUrl', 'capacity', 'fee', 'feeSchedule', 'level', 'competitionLevelId', 'stageCount', 'minShots',
+  'location', 'organizer', 'imageUrl', 'capacity', 'fee', 'feeSchedule', 'level', 'competitionLevelId', 'stageCount', 'minShots', 'stages',
   'matchTypeId', 'matchTypeIds', 'divisionIds', 'categories', 'divisionCategories', 'squads', 'schedule', 'about', 'prizes', 'rules',
   'requirements', 'refundPolicy', 'extraInfo', 'mdName', 'mdPhone', 'mdEmail', 'squadCapacity',
   'squadsPerShift', 'lateRegistrationNote', 'facts', 'tags', 'status',
@@ -180,6 +180,17 @@ function sanitizeCompetitionInput(body) {
   if ('feeSchedule' in out) out.feeSchedule = sanitizeFeeSchedule(out.feeSchedule);
   if (Array.isArray(out.squads)) {
     out.squads = out.squads.filter((s) => s && String(s.label || '').trim());
+  }
+  if (Array.isArray(out.stages)) {
+    out.stages = out.stages
+      .filter((row) => row && typeof row === 'object')
+      .map((row, index) => ({
+        number: index + 1,
+        name: String(row.name || `Stage ${index + 1}`).trim() || `Stage ${index + 1}`,
+        minShots: Math.max(0, Math.round(Number(row.minShots) || 0)),
+      }));
+    out.stageCount = out.stages.length;
+    out.minShots = out.stages.reduce((sum, row) => sum + (Number(row.minShots) || 0), 0);
   }
   return out;
 }

@@ -11,6 +11,7 @@ import {
   FileText,
   Layers,
   SlidersHorizontal,
+  Target,
   Trophy,
   Users,
 } from "lucide-react";
@@ -44,6 +45,7 @@ type PersonCategory = {
 };
 type DivisionCategoryRow = { divisionId: string; categoryIds: string[] };
 type CompetitionLevel = { id: string; name: string; rank?: number };
+type StageRow = { number: number; name: string; minShots: number };
 type SquadRow = { label: string; dayLabel: string; date: string; timeStart: string; timeEnd: string; finalDayStart: string; finalDayEnd: string };
 type ScheduleRow = { day: string; stages: string; date: string; squads: string };
 type FactRow = { icon: string; title: string; body: string };
@@ -93,6 +95,7 @@ type CompetitionForm = {
   divisionCategories: DivisionCategoryRow[];
   requirements: string[];
   refundPolicy: string[];
+  stages: StageRow[];
   squads: SquadRow[];
   schedule: ScheduleRow[];
   facts: FactRow[];
@@ -111,6 +114,45 @@ type Registration = {
   division?: { abbreviation: string; name: string };
 };
 
+const defaultStage = (number: number): StageRow => ({
+  number,
+  name: `Stage ${number}`,
+  minShots: 0,
+});
+
+function parseStages(
+  raw: StageRow[] | undefined,
+  stageCount: number,
+  minShots: number
+): StageRow[] {
+  if (Array.isArray(raw) && raw.length) {
+    return raw.map((row, index) => ({
+      number: Number(row.number) || index + 1,
+      name: String(row.name || `Stage ${index + 1}`),
+      minShots: Number(row.minShots) || 0,
+    }));
+  }
+  const count = Math.max(0, Number(stageCount) || 0);
+  if (!count) return [];
+  const total = Math.max(0, Number(minShots) || 0);
+  const base = Math.floor(total / count);
+  const extra = total % count;
+  return Array.from({ length: count }, (_, i) => ({
+    number: i + 1,
+    name: `Stage ${i + 1}`,
+    minShots: base + (i < extra ? 1 : 0),
+  }));
+}
+
+function withStageTotals(stages: StageRow[]) {
+  const numbered = stages.map((row, index) => ({ ...row, number: index + 1 }));
+  return {
+    stages: numbered,
+    stageCount: numbered.length,
+    minShots: numbered.reduce((sum, row) => sum + (Number(row.minShots) || 0), 0),
+  };
+}
+
 const defaultSquad = (): SquadRow => ({
   label: "", dayLabel: "", date: "", timeStart: "", timeEnd: "", finalDayStart: "", finalDayEnd: "",
 });
@@ -122,7 +164,7 @@ const emptyForm: CompetitionForm = {
   about: "", prizes: "", rules: "", extraInfo: "", mdName: "", mdPhone: "", mdEmail: "",
   squadCapacity: 8, squadsPerShift: 3, lateRegistrationNote: "", imageUrl: "",
   matchTypeIds: [], divisionIds: [], categories: [], divisionCategories: [], requirements: [], refundPolicy: [],
-  squads: [], schedule: [], facts: [], tags: [],
+  stages: [], squads: [], schedule: [], facts: [], tags: [],
 };
 
 const defaultFact = (): FactRow => ({ icon: "group", title: "", body: "" });
@@ -222,8 +264,7 @@ export default function CompetitionDetailPage() {
       feeSchedule: parseFeeSchedule(c.feeSchedule),
       level: c.level || "",
       competitionLevelId: c.competitionLevelId || "",
-      stageCount: c.stageCount ?? 0,
-      minShots: c.minShots ?? 0,
+      ...withStageTotals(parseStages(c.stages as StageRow[] | undefined, c.stageCount ?? 0, c.minShots ?? 0)),
       status: c.status || "upcoming",
       about: c.about || "",
       prizes: c.prizes || "",
@@ -464,6 +505,10 @@ export default function CompetitionDetailPage() {
             <SlidersHorizontal className="size-4" />
             Үндсэн
           </TabsTrigger>
+          <TabsTrigger value="stages">
+            <Target className="size-4" />
+            Stage
+          </TabsTrigger>
           <TabsTrigger value="divisions">
             <Layers className="size-4" />
             Ангилал
@@ -556,14 +601,80 @@ export default function CompetitionDetailPage() {
                   <option value="past">past</option>
                 </FieldSelect>
               </div>
-              <div className="space-y-1"><Label>Стэйж</Label><Input type="number" value={form.stageCount} onChange={(e) => setForm({ ...form, stageCount: Number(e.target.value) })} /></div>
-              <div className="space-y-1"><Label>Мин. буудалт</Label><Input type="number" value={form.minShots} onChange={(e) => setForm({ ...form, minShots: Number(e.target.value) })} /></div>
               <div className="space-y-1 md:col-span-2">
                 <FileUpload label="Зураг" folder="prime/competitions" value={form.imageUrl} onChange={(imageUrl) => setForm({ ...form, imageUrl })} />
               </div>
               <div className="space-y-1"><Label>MD нэр</Label><Input value={form.mdName} onChange={(e) => setForm({ ...form, mdName: e.target.value })} /></div>
               <div className="space-y-1"><Label>MD утас</Label><Input value={form.mdPhone} onChange={(e) => setForm({ ...form, mdPhone: e.target.value })} /></div>
               <div className="space-y-1 md:col-span-2"><Label>MD имэйл</Label><Input value={form.mdEmail} onChange={(e) => setForm({ ...form, mdEmail: e.target.value })} /></div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="stages" className="mt-2">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between gap-3">
+              <div>
+                <CardTitle>Stage</CardTitle>
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  {form.stageCount} стэйж · {form.minShots} мин. буудалт
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setForm({
+                  ...form,
+                  ...withStageTotals([...form.stages, defaultStage(form.stages.length + 1)]),
+                })}
+              >
+                + Нэмэх
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {form.stages.map((stage, i) => (
+                <div key={i} className="grid gap-2 rounded-lg border p-3 md:grid-cols-[4.5rem_1fr_8rem_auto]">
+                  <div className="space-y-1">
+                    <Label>№</Label>
+                    <Input value={stage.number} readOnly className="bg-muted" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Нэр</Label>
+                    <Input
+                      value={stage.name}
+                      onChange={(e) => {
+                        const stages = [...form.stages];
+                        stages[i] = { ...stage, name: e.target.value };
+                        setForm({ ...form, ...withStageTotals(stages) });
+                      }}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Мин. буудалт</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      value={stage.minShots}
+                      onChange={(e) => {
+                        const stages = [...form.stages];
+                        stages[i] = { ...stage, minShots: Number(e.target.value) };
+                        setForm({ ...form, ...withStageTotals(stages) });
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-end">
+                    <IconActionButton
+                      action="delete"
+                      onClick={() => setForm({ ...form, ...withStageTotals(form.stages.filter((_, j) => j !== i)) })}
+                    />
+                  </div>
+                </div>
+              ))}
+              {!form.stages.length && (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  Стэйж алга. «Нэмэх» дарж Stage 1, 2… нэмнэ үү. Стэйжийн тоо болон мин. буудалт эндээс гарна.
+                </p>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
