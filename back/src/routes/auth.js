@@ -195,12 +195,56 @@ router.get('/member/me', async (req, res, next) => {
   return requireMember(req, res, () => res.json({ member: serializeMember(req.member, req) }));
 });
 
+function verifyMnClientPayload(session) {
+  const phone = session.phone || '';
+  const displayInstruction =
+    session.displayInstruction ||
+    `Та өөрийн ${phone} дугаараас ${session.shortcode || '144773'} дугаарт "${session.text}" гэж SMS илгээнэ үү. 2 SIM-тэй бол зөв SIM-ээ сонгоно уу.`;
+  return {
+    sessionId: session.sessionId,
+    phone,
+    shortcode: session.shortcode,
+    text: session.text,
+    smsUri: session.smsUri,
+    displayInstruction,
+    expiresAt: session.expiresAt,
+  };
+}
+
 router.post('/member/forgot-password', async (req, res) => {
-  const { username, phone } = req.body || {};
-  if (!String(username || '').trim() && !String(phone || '').trim()) {
-    return res.status(400).json({ message: 'Нэвтрэх нэр эсвэл утасны дугаар оруулна уу.' });
+  try {
+    pruneVerifySessions();
+    const { username, phone, password } = req.body || {};
+    const login = String(phone || username || '').trim();
+    if (!login) {
+      return res.status(400).json({ message: 'Утасны дугаар оруулна уу.' });
+    }
+    if (!isValidMnPhone(login)) {
+      return res.status(400).json({ message: 'Монгол утасны дугаар буруу (8 орон, 6-9-өөр эхэлнэ).' });
+    }
+    if (!password || String(password).trim().length < 4) {
+      return res.status(400).json({ message: 'Нууц үг хамгийн багадаа 4 тэмдэгт байна.' });
+    }
+
+    const digits = normalizePhone(login);
+    const member = await findMemberByLogin(digits, memberAuthInclude);
+    const parent = await findParentByPhone(digits);
+    if (!member && !parent) {
+      return res.status(404).json({ message: 'Энэ утасны дугаар бүртгэлгүй байна.' });
+    }
+
+    const session = await createVerifyMnSession(digits);
+    rememberVerifySession(session.sessionId, {
+      purpose: 'reset',
+      phone: digits,
+      memberId: member?.id || null,
+      parentId: parent?.id || null,
+      passwordHash: await bcrypt.hash(String(password).trim(), 10),
+    });
+    return res.json(verifyMnClientPayload(session));
+  } catch (err) {
+    return sendAuthError(res, err);
   }
-  return res.json({ message: 'Хүсэлт хүлээн авлаа. Админ тантай холбогдоно.' });
 });
 
 function sendAuthError(res, err) {
@@ -267,6 +311,7 @@ router.post('/member/register', async (req, res) => {
 
     const session = await createVerifyMnSession(digits);
     rememberVerifySession(session.sessionId, {
+      purpose: 'register',
       phone: digits,
       username: digits,
       firstName: names.firstName,
@@ -274,20 +319,7 @@ router.post('/member/register', async (req, res) => {
       name: names.name,
       passwordHash: await bcrypt.hash(String(password).trim(), 10),
     });
-
-    const displayInstruction =
-      session.displayInstruction ||
-      `Та өөрийн ${digits} дугаараас 144773 дугаарт "${session.text}" гэж SMS илгээнэ үү. 2 SIM-тэй бол зөв SIM-ээ сонгоно уу.`;
-
-    return res.json({
-      sessionId: session.sessionId,
-      phone: session.phone,
-      shortcode: session.shortcode,
-      text: session.text,
-      smsUri: session.smsUri,
-      displayInstruction,
-      expiresAt: session.expiresAt,
-    });
+    return res.json(verifyMnClientPayload(session));
   } catch (err) {
     return sendAuthError(res, err);
   }
@@ -319,6 +351,16 @@ router.get('/member/verify/:sessionId', async (req, res) => {
     }
     local.creating = true;
     try {
+      if (local.purpose === 'reset') {
+        const result = await applyPasswordReset(local, req);
+        consumeVerifySession(sessionId);
+        return res.json({
+          sessionId,
+          sessionStatus: 'VERIFIED',
+          verifiedAt: remote.verifiedAt || null,
+          ...result,
+        });
+      }
       const member = await createVerifiedMember(local);
       consumeVerifySession(sessionId);
       return res.json({
@@ -336,6 +378,49 @@ router.get('/member/verify/:sessionId', async (req, res) => {
     return sendAuthError(res, err);
   }
 });
+
+function memberCanSignIn(member) {
+  if (!member || member.status !== 'active') return false;
+  const type = member.MemberType;
+  return !(type && type.hasAppAccess === false);
+}
+
+async function applyPasswordReset(pending, req) {
+  const secretHash = pending.passwordHash;
+  const updates = { passwordHash: secretHash, pinHash: secretHash };
+
+  let member = null;
+  if (pending.memberId) {
+    const found = await Member.findByPk(pending.memberId, { include: memberAuthInclude });
+    if (found) {
+      await found.update(updates);
+      member = await Member.findByPk(found.id, { include: memberAuthInclude });
+      const judge = await Judge.findOne({ where: { memberId: found.id } });
+      if (judge) await judge.update({ passwordHash: secretHash });
+    }
+  }
+
+  let parent = null;
+  if (pending.parentId) {
+    parent = await Parent.findByPk(pending.parentId);
+    if (parent) await parent.update(updates);
+  }
+
+  if (memberCanSignIn(member)) {
+    return {
+      token: signToken({ id: member.id, role: 'member' }),
+      member: serializeMember(member, req),
+    };
+  }
+  if (parent) {
+    return {
+      token: signToken({ id: parent.id, role: 'parent' }),
+      parent: serializeParent(parent),
+      role: 'parent',
+    };
+  }
+  return { message: 'Нууц үг шинэчлэгдлээ. Нэвтэрнэ үү.' };
+}
 
 async function findParentByPhone(phone) {
   const digits = normalizePhone(phone);
