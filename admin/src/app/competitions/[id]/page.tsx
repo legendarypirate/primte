@@ -131,6 +131,14 @@ function toDateInput(value?: string | null) {
   return String(value).slice(0, 10);
 }
 
+function formatLocalDateTime(value?: string | null) {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function statusBadge(status: string) {
   const map: Record<string, string> = {
     confirmed: "bg-emerald-600/90 text-white hover:bg-emerald-600",
@@ -438,8 +446,14 @@ export default function CompetitionDetailPage() {
               </div>
               <div className="space-y-1"><Label>Тэмцээн эхлэх</Label><DatePicker value={form.eventDate} onChange={(eventDate) => setForm({ ...form, eventDate })} /></div>
               <div className="space-y-1"><Label>Тэмцээн дуусах</Label><DatePicker value={form.eventEndDate} onChange={(eventEndDate) => setForm({ ...form, eventEndDate })} /></div>
-              <div className="space-y-1"><Label>Бүртгэл нээгдэх</Label><Input type="datetime-local" value={form.registrationOpenAt} onChange={(e) => setForm({ ...form, registrationOpenAt: e.target.value })} /></div>
-              <div className="space-y-1"><Label>Бүртгэл хаагдах</Label><Input type="datetime-local" value={form.registrationCloseAt} onChange={(e) => setForm({ ...form, registrationCloseAt: e.target.value })} /></div>
+              <div className="space-y-1">
+                <Label>Бүртгэл нээгдэх огноо & цаг</Label>
+                <Input type="datetime-local" value={form.registrationOpenAt} onChange={(e) => setForm({ ...form, registrationOpenAt: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label>Бүртгэл хаагдах огноо & цаг</Label>
+                <Input type="datetime-local" value={form.registrationCloseAt} onChange={(e) => setForm({ ...form, registrationCloseAt: e.target.value })} />
+              </div>
               <div className="space-y-1"><Label>Байршил</Label><Input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} /></div>
               <div className="space-y-1"><Label>Зохион байгуулагч</Label><Input value={form.organizer} onChange={(e) => setForm({ ...form, organizer: e.target.value })} /></div>
               <div className="space-y-1">
@@ -469,8 +483,6 @@ export default function CompetitionDetailPage() {
                   <option value="past">past</option>
                 </FieldSelect>
               </div>
-              <div className="space-y-1"><Label>Хүчин чадал</Label><Input type="number" value={form.capacity} onChange={(e) => setForm({ ...form, capacity: Number(e.target.value) })} /></div>
-              <div className="space-y-1"><Label>Хураамж</Label><Input type="number" value={form.fee} onChange={(e) => setForm({ ...form, fee: Number(e.target.value) })} /></div>
               <div className="space-y-1"><Label>Стэйж</Label><Input type="number" value={form.stageCount} onChange={(e) => setForm({ ...form, stageCount: Number(e.target.value) })} /></div>
               <div className="space-y-1"><Label>Мин. буудалт</Label><Input type="number" value={form.minShots} onChange={(e) => setForm({ ...form, minShots: Number(e.target.value) })} /></div>
               <div className="space-y-1 md:col-span-2">
@@ -648,16 +660,31 @@ export default function CompetitionDetailPage() {
           <div className="grid gap-4 md:grid-cols-3">
             <Card>
               <CardContent className="pt-6">
-                <div className="text-xs text-muted-foreground">Үндсэн хураамж</div>
-                <div className="mt-1 font-heading text-2xl text-primary">{tugrik(form.fee)}</div>
-                <div className="text-xs text-muted-foreground">Цонхны хөнгөлөлт/пеналти энэ дүнгээс тооцно</div>
+                <Label className="text-xs text-muted-foreground">Үндсэн хураамж (₮)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={form.fee}
+                  onChange={(e) => setForm({ ...form, fee: Number(e.target.value) })}
+                  className="mt-1 h-9 font-heading text-xl text-primary"
+                />
+                <div className="mt-1 text-xs text-muted-foreground">Цонхны хөнгөлөлт/пеналти энэ дүнгээс тооцно</div>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="pt-6">
-                <div className="text-xs text-muted-foreground">Оролцогчдын багтаамж</div>
-                <div className="mt-1 font-heading text-2xl">{joined} / {form.capacity}</div>
-                <div className="text-xs text-muted-foreground">
+                <Label className="text-xs text-muted-foreground">Оролцогчдын багтаамж</Label>
+                <div className="mt-1 flex items-center gap-2">
+                  <span className="font-heading text-2xl tabular-nums">{joined} /</span>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={form.capacity}
+                    onChange={(e) => setForm({ ...form, capacity: Number(e.target.value) })}
+                    className="h-9 w-24 px-2 font-heading text-xl"
+                  />
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
                   {form.capacity > joined ? `${form.capacity - joined} сул суудалтай` : "Дүүрсэн"}
                 </div>
               </CardContent>
@@ -678,38 +705,11 @@ export default function CompetitionDetailPage() {
               <CardTitle>Бүртгэл ба хураамжийн тохиргоо</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-5 md:grid-cols-2">
-              <div className="space-y-1">
-                <Label>Үндсэн хураамж (₮)</Label>
-                <Input
-                  type="number"
-                  value={form.fee}
-                  onChange={(e) => setForm({ ...form, fee: Number(e.target.value) })}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>Хүчин чадал (Тамирчдын тоо)</Label>
-                <Input
-                  type="number"
-                  value={form.capacity}
-                  onChange={(e) => setForm({ ...form, capacity: Number(e.target.value) })}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>Бүртгэл нээгдэх огноо & цаг</Label>
-                <Input
-                  type="datetime-local"
-                  value={form.registrationOpenAt}
-                  onChange={(e) => setForm({ ...form, registrationOpenAt: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>Бүртгэл хаагдах огноо & цаг</Label>
-                <Input
-                  type="datetime-local"
-                  value={form.registrationCloseAt}
-                  onChange={(e) => setForm({ ...form, registrationCloseAt: e.target.value })}
-                />
-              </div>
+              <p className="md:col-span-2 text-sm text-muted-foreground">
+                {form.registrationOpenAt || form.registrationCloseAt
+                  ? `Бүртгэл: ${formatLocalDateTime(form.registrationOpenAt) || "—"} → ${formatLocalDateTime(form.registrationCloseAt) || "хаагдахгүй"}. Огноог Үндсэн хэсэгт засна.`
+                  : "Бүртгэл нээгдэх/хаагдах огноог Үндсэн хэсэгт засна."}
+              </p>
               <FeeScheduleEditor
                 fee={form.fee}
                 closeAt={form.registrationCloseAt}
