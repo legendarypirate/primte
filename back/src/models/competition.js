@@ -14,6 +14,7 @@ const Competition = sequelize.define('Competition', {
   imageUrl: { type: DataTypes.STRING, field: 'image_url' },
   capacity: { type: DataTypes.INTEGER, defaultValue: 50 },
   fee: { type: DataTypes.INTEGER, defaultValue: 0 },
+  feeSchedule: { type: DataTypes.JSONB, defaultValue: {}, field: 'fee_schedule' },
   level: { type: DataTypes.STRING },
   competitionLevelId: { type: DataTypes.UUID, field: 'competition_level_id' },
   stageCount: { type: DataTypes.INTEGER, defaultValue: 0, field: 'stage_count' },

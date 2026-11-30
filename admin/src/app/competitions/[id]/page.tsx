@@ -29,6 +29,7 @@ import { DataTable, FilterField, StatusBadge, TableEmpty, useClientTable } from 
 import { FieldSelect } from "@/components/field-select";
 import { DatePicker } from "@/components/date-picker";
 import { cn } from "@/lib/utils";
+import { emptyFeeSchedule, parseFeeSchedule, FeeScheduleEditor, type FeeSchedule } from "@/components/fee-schedule-editor";
 
 type Division = { id: string; abbreviation: string; name: string };
 type MatchType = { id: string; name: string };
@@ -59,6 +60,7 @@ type CompetitionForm = {
   organizer: string;
   capacity: number;
   fee: number;
+  feeSchedule: FeeSchedule;
   level: string;
   competitionLevelId: string;
   stageCount: number;
@@ -105,7 +107,7 @@ const defaultSchedule = (): ScheduleRow => ({ day: "", stages: "", date: "", squ
 
 const emptyForm: CompetitionForm = {
   title: "", subtitle: "", eventDate: "", eventEndDate: "", registrationOpenAt: "", registrationCloseAt: "",
-  location: "", organizer: "", capacity: 50, fee: 0, level: "", competitionLevelId: "", stageCount: 0, minShots: 0, status: "upcoming",
+  location: "", organizer: "", capacity: 50, fee: 0, feeSchedule: emptyFeeSchedule(), level: "", competitionLevelId: "", stageCount: 0, minShots: 0, status: "upcoming",
   about: "", prizes: "", rules: "", extraInfo: "", mdName: "", mdPhone: "", mdEmail: "",
   squadCapacity: 8, squadsPerShift: 3, lateRegistrationNote: "", imageUrl: "",
   matchTypeIds: [], divisionIds: [], categories: ["Overall", "Lady", "Junior", "Senior"], requirements: [], refundPolicy: [],
@@ -174,6 +176,7 @@ export default function CompetitionDetailPage() {
       organizer: c.organizer || "",
       capacity: c.capacity ?? 50,
       fee: c.fee ?? 0,
+      feeSchedule: parseFeeSchedule(c.feeSchedule),
       level: c.level || "",
       competitionLevelId: c.competitionLevelId || "",
       stageCount: c.stageCount ?? 0,
@@ -643,9 +646,9 @@ export default function CompetitionDetailPage() {
           <div className="grid gap-4 md:grid-cols-3">
             <Card>
               <CardContent className="pt-6">
-                <div className="text-xs text-muted-foreground">Бүртгэлийн хураамж</div>
+                <div className="text-xs text-muted-foreground">Үндсэн хураамж</div>
                 <div className="mt-1 font-heading text-2xl text-primary">{tugrik(form.fee)}</div>
-                <div className="text-xs text-muted-foreground">Нэг тамирчны төлбөр</div>
+                <div className="text-xs text-muted-foreground">Цонхны хөнгөлөлт/пеналти энэ дүнгээс тооцно</div>
               </CardContent>
             </Card>
             <Card>
@@ -674,7 +677,7 @@ export default function CompetitionDetailPage() {
             </CardHeader>
             <CardContent className="grid gap-5 md:grid-cols-2">
               <div className="space-y-1">
-                <Label>Хураамж (₮)</Label>
+                <Label>Үндсэн хураамж (₮)</Label>
                 <Input
                   type="number"
                   value={form.fee}
@@ -705,6 +708,12 @@ export default function CompetitionDetailPage() {
                   onChange={(e) => setForm({ ...form, registrationCloseAt: e.target.value })}
                 />
               </div>
+              <FeeScheduleEditor
+                fee={form.fee}
+                closeAt={form.registrationCloseAt}
+                value={form.feeSchedule}
+                onChange={(feeSchedule) => setForm({ ...form, feeSchedule })}
+              />
               <div className="space-y-1 md:col-span-2">
                 <Label>Хоцорсон бүртгэлийн тайлбар / журам</Label>
                 <Textarea

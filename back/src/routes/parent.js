@@ -22,6 +22,7 @@ const { requireParent } = require('../middleware/auth');
 const { loadClubStatus } = require('../services/clubStatus');
 const { filterNoticesForTypeIds } = require('../domain/notices');
 const { publicCompetitionWhere, haltIfNotPublic, competitionLookupInclude } = require('../domain/competitions');
+const { isJuniorAthlete } = require('../domain/fees');
 const competitionIncludes = competitionLookupInclude({ MatchType, CompetitionLevel });
 const { listPointHistory } = require('../services/pointLedger');
 const { matchPermissionForCompetition } = require('../rbac/catalog');
@@ -87,6 +88,7 @@ async function serializeParentCompetition(competition, req, children, extra = {}
       matchTypes,
       requiredPermission,
       canRegister: eligible.length > 0,
+      isJunior: children.some((child) => isJuniorAthlete(child)),
     }),
     eligibleChildren: eligible,
   };

@@ -14,6 +14,7 @@ const Registration = sequelize.define('Registration', {
   },
   paymentReference: { type: DataTypes.STRING, field: 'payment_reference' },
   feePaid: { type: DataTypes.INTEGER, defaultValue: 0, field: 'fee_paid' },
+  quotedFee: { type: DataTypes.INTEGER, field: 'quoted_fee' },
 });
 
 module.exports = Registration;

@@ -50,6 +50,7 @@ const { toDelta, isNonMemberType } = require('../domain/membership');
 const { normalizeMemberTypeIds } = require('../domain/notices');
 const { toDateOnly, membershipDates } = require('../domain/dates');
 const { competitionLookupInclude } = require('../domain/competitions');
+const { sanitizeFeeSchedule } = require('../domain/fees');
 const { resolveMemberNames } = require('../domain/names');
 const { deleteMember, deleteMembers } = require('../services/memberDelete');
 const { applyMemberParentMode } = require('../services/memberParent');
@@ -75,7 +76,7 @@ const {
 
 const COMPETITION_FIELDS = [
   'title', 'subtitle', 'eventDate', 'eventEndDate', 'registrationOpenAt', 'registrationCloseAt',
-  'location', 'organizer', 'imageUrl', 'capacity', 'fee', 'level', 'competitionLevelId', 'stageCount', 'minShots',
+  'location', 'organizer', 'imageUrl', 'capacity', 'fee', 'feeSchedule', 'level', 'competitionLevelId', 'stageCount', 'minShots',
   'matchTypeId', 'matchTypeIds', 'divisionIds', 'categories', 'squads', 'schedule', 'about', 'prizes', 'rules',
   'requirements', 'refundPolicy', 'extraInfo', 'mdName', 'mdPhone', 'mdEmail', 'squadCapacity',
   'squadsPerShift', 'lateRegistrationNote', 'facts', 'tags', 'status',
@@ -168,6 +169,7 @@ function sanitizeCompetitionInput(body) {
     out.matchTypeId = null;
   }
   if (out.competitionLevelId === '') out.competitionLevelId = null;
+  if ('feeSchedule' in out) out.feeSchedule = sanitizeFeeSchedule(out.feeSchedule);
   if (Array.isArray(out.squads)) {
     out.squads = out.squads.filter((s) => s && String(s.label || '').trim());
   }

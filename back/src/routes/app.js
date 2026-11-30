@@ -28,6 +28,7 @@ const { listPointHistory } = require('../services/pointLedger');
 const { parseGatePayload } = require('../domain/attendance');
 const { filterNoticesForTypeIds } = require('../domain/notices');
 const { publicCompetitionWhere, haltIfNotPublic, competitionLookupInclude } = require('../domain/competitions');
+const { chargeableFee } = require('../domain/fees');
 const competitionIncludes = competitionLookupInclude({ MatchType, CompetitionLevel });
 const { applyGate, openSession, serializeSession, listPresentToday } = require('../services/attendanceService');
 const {
@@ -79,6 +80,7 @@ async function serializeCompetitionForMember(competition, req, memberId, extra =
     ...extra,
     joined,
     matchTypes,
+    member: req.member,
     registered: Boolean(registration),
     registration,
     requiredPermission,
@@ -257,8 +259,9 @@ router.post('/competitions/:id/register', async (req, res) => {
     return res.status(400).json({ message: 'Хүчин чадал дүүрсэн.' });
   }
 
+  const payable = chargeableFee(competition, req.member, { category });
   const shouldPayNow = payNow !== false;
-  if (shouldPayNow && req.member.walletBalance < competition.fee) {
+  if (shouldPayNow && req.member.walletBalance < payable) {
     return res.status(400).json({ message: 'Wallet үлдэгдэл хүрэлцэхгүй байна.' });
   }
 
@@ -268,13 +271,13 @@ router.post('/competitions/:id/register', async (req, res) => {
 
   let registration;
   await sequelize.transaction(async (t) => {
-    if (shouldPayNow && competition.fee > 0) {
-      await req.member.decrement('walletBalance', { by: competition.fee, transaction: t });
+    if (shouldPayNow && payable > 0) {
+      await req.member.decrement('walletBalance', { by: payable, transaction: t });
       await Transaction.create(
         {
           memberId: req.member.id,
           title: competition.title,
-          amount: -competition.fee,
+          amount: -payable,
           kind: 'fee',
         },
         { transaction: t }
@@ -292,7 +295,8 @@ router.post('/competitions/:id/register', async (req, res) => {
         squadLabel: squadLabel || null,
         status,
         paymentReference,
-        feePaid: shouldPayNow ? competition.fee : 0,
+        quotedFee: payable,
+        feePaid: shouldPayNow ? payable : 0,
       },
       { transaction: t }
     );
@@ -359,6 +363,7 @@ router.post('/competitions/:id/register/qpay/confirm', async (req, res) => {
       return res.status(400).json({ message: 'Хүчин чадал дүүрсэн.' });
     }
     const paymentReference = buildPaymentReference(competition, division, squadLabel, joined + 1);
+    const quotedFee = chargeableFee(competition, req.member, { category });
     registration = await Registration.create({
       memberId: req.member.id,
       competitionId: competition.id,
@@ -367,6 +372,7 @@ router.post('/competitions/:id/register/qpay/confirm', async (req, res) => {
       squadLabel: squadLabel || null,
       status: 'waitlist',
       paymentReference,
+      quotedFee,
       feePaid: 0,
     });
   } else {
@@ -374,20 +380,29 @@ router.post('/competitions/:id/register/qpay/confirm', async (req, res) => {
     if (category !== undefined) updates.category = category;
     if (squadLabel !== undefined) updates.squadLabel = squadLabel;
     if (division?.id) updates.divisionId = division.id;
+    if (registration.quotedFee == null) {
+      updates.quotedFee = chargeableFee(competition, req.member, {
+        category: category || registration.category,
+      });
+    }
     if (Object.keys(updates).length) await registration.update(updates);
   }
 
+  const payable = chargeableFee(competition, req.member, {
+    category: category || registration.category,
+    quotedFee: registration.quotedFee,
+  });
   await sequelize.transaction(async (t) => {
     await req.member.increment('competitionCount', { by: 1, transaction: t });
     await registration.update(
-      { status: 'confirmed', feePaid: competition.fee },
+      { status: 'confirmed', feePaid: payable, quotedFee: payable },
       { transaction: t }
     );
     await Transaction.create(
       {
         memberId: req.member.id,
         title: `${competition.title} (QPay)`,
-        amount: -competition.fee,
+        amount: -payable,
         kind: 'fee',
       },
       { transaction: t }
@@ -424,22 +439,26 @@ router.post('/competitions/:id/register/pay', async (req, res) => {
     include: competitionIncludes,
   });
   if (haltIfNotPublic(competition, res)) return;
-  if (req.member.walletBalance < competition.fee) {
+  const payable = chargeableFee(competition, req.member, {
+    category: registration.category,
+    quotedFee: registration.quotedFee,
+  });
+  if (req.member.walletBalance < payable) {
     return res.status(400).json({ message: 'Wallet үлдэгдэл хүрэлцэхгүй байна.' });
   }
 
   await sequelize.transaction(async (t) => {
-    await req.member.decrement('walletBalance', { by: competition.fee, transaction: t });
+    await req.member.decrement('walletBalance', { by: payable, transaction: t });
     await req.member.increment('competitionCount', { by: 1, transaction: t });
     await registration.update(
-      { status: 'confirmed', feePaid: competition.fee },
+      { status: 'confirmed', feePaid: payable, quotedFee: payable },
       { transaction: t }
     );
     await Transaction.create(
       {
         memberId: req.member.id,
         title: competition.title,
-        amount: -competition.fee,
+        amount: -payable,
         kind: 'fee',
       },
       { transaction: t }
