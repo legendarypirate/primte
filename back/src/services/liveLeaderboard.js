@@ -1,5 +1,17 @@
 const { Op } = require('sequelize');
-const { Match, Competitor, Score, Stage, MatchResult, MatchDivision, MatchCategory } = require('../models');
+const {
+  Match,
+  Competitor,
+  Score,
+  Stage,
+  MatchResult,
+  MatchDivision,
+  MatchCategory,
+  Squad,
+  Registration,
+  Member,
+  Division,
+} = require('../models');
 
 function athleteName(competitor) {
   if (!competitor) return '—';
@@ -42,7 +54,7 @@ function serializeHits(score) {
 }
 
 async function getLeaderboardForMatch(matchId, competitionId) {
-  const [official, scores] = await Promise.all([
+  const [official, scores, competitors] = await Promise.all([
     MatchResult.findAll({
       where: { matchId },
       include: [competitorInclude()],
@@ -53,9 +65,22 @@ async function getLeaderboardForMatch(matchId, competitionId) {
       include: [competitorInclude(), { model: Stage }],
       order: [['updatedAt', 'DESC']],
     }),
+    Competitor.findAll({
+      where: { matchId },
+      include: [{ model: MatchDivision }, { model: MatchCategory }],
+    }),
   ]);
 
   const byId = new Map();
+  for (const competitor of competitors) {
+    byId.set(competitor.id, {
+      competitorId: competitor.id,
+      ...competitorMeta(competitor),
+      points: 0,
+      percentage: 0,
+      stages: 0,
+    });
+  }
   for (const score of scores) {
     const id = score.competitorId;
     if (!byId.has(id)) {
@@ -87,7 +112,7 @@ async function getLeaderboardForMatch(matchId, competitionId) {
     existing.points = Number(row.matchPoints || existing.points || 0);
     existing.percentage = Number(row.matchPercentage || 0);
   }
-  const results = [...byId.values()]
+  let results = [...byId.values()]
     .sort((a, b) => (b.percentage || b.points) - (a.percentage || a.points))
     .map((row, index) => ({
       ...row,
@@ -145,18 +170,141 @@ async function getLeaderboardForMatch(matchId, competitionId) {
   };
 }
 
+function registrationName(registration) {
+  const member = registration?.Member;
+  if (!member) return '—';
+  const full = `${member.firstName || ''} ${member.lastName || ''}`.trim();
+  return full || member.name || '—';
+}
+
+function emptyScoreTotals() {
+  return {
+    points: 0,
+    percentage: 0,
+    dq: false,
+    alphaHits: 0,
+    charlieHits: 0,
+    deltaHits: 0,
+    missCount: 0,
+    noShootCount: 0,
+    proceduralCount: 0,
+    hitPoints: 0,
+    penaltyPoints: 0,
+    timeSeconds: 0,
+    stageCount: 0,
+    stages: [],
+  };
+}
+
 async function getLeaderboardForCompetition(competitionId) {
-  const match = await Match.findOne({ where: { competitionId } });
-  if (!match) {
-    return {
-      matchId: null,
-      competitionId,
-      results: [],
-      latest: [],
-      updatedAt: new Date().toISOString(),
-    };
+  const [match, registrations] = await Promise.all([
+    Match.findOne({ where: { competitionId } }),
+    Registration.findAll({
+      where: { competitionId, status: { [Op.ne]: 'cancelled' } },
+      include: [Member, Division],
+      order: [['createdAt', 'ASC']],
+    }),
+  ]);
+
+  let scored = { results: [], latest: [] };
+  let competitors = [];
+  if (match) {
+    [scored, competitors] = await Promise.all([
+      getLeaderboardForMatch(match.id, competitionId),
+      Competitor.findAll({
+        where: { matchId: match.id },
+        include: [{ model: MatchDivision }, { model: MatchCategory }, { model: Squad }],
+      }),
+    ]);
   }
-  return getLeaderboardForMatch(match.id, competitionId);
+
+  const scoredByCompetitorId = new Map((scored.results || []).map((row) => [row.competitorId, row]));
+  const usedCompetitorIds = new Set();
+  const results = [];
+
+  for (const registration of registrations) {
+    const competitor = competitors.find((row) => (
+      row.registrationId === registration.id || row.memberId === registration.memberId
+    ));
+    const scoredRow = competitor ? scoredByCompetitorId.get(competitor.id) : null;
+    if (competitor) usedCompetitorIds.add(competitor.id);
+    results.push({
+      competitorId: competitor?.id || null,
+      registrationId: registration.id,
+      name: scoredRow?.name || registrationName(registration),
+      bibNumber: scoredRow?.bibNumber || competitor?.bibNumber || registration.paymentReference || registration.Member?.memberCode || '',
+      division: scoredRow?.division || registration.Division?.name || registration.Division?.abbreviation || '',
+      category: scoredRow?.category || registration.category || '',
+      squadLabel: registration.squadLabel || competitor?.Squad?.name || '',
+      status: registration.status,
+      ...(scoredRow ? {
+        points: scoredRow.points,
+        percentage: scoredRow.percentage,
+        dq: scoredRow.dq,
+        alphaHits: scoredRow.alphaHits,
+        charlieHits: scoredRow.charlieHits,
+        deltaHits: scoredRow.deltaHits,
+        missCount: scoredRow.missCount,
+        noShootCount: scoredRow.noShootCount,
+        proceduralCount: scoredRow.proceduralCount,
+        hitPoints: scoredRow.hitPoints,
+        penaltyPoints: scoredRow.penaltyPoints,
+        timeSeconds: scoredRow.timeSeconds,
+        stageCount: scoredRow.stageCount,
+        stages: scoredRow.stages || [],
+      } : emptyScoreTotals()),
+    });
+  }
+
+  for (const competitor of competitors) {
+    if (usedCompetitorIds.has(competitor.id)) continue;
+    const scoredRow = scoredByCompetitorId.get(competitor.id);
+    usedCompetitorIds.add(competitor.id);
+    results.push({
+      competitorId: competitor.id,
+      registrationId: competitor.registrationId || null,
+      ...competitorMeta(competitor),
+      squadLabel: competitor.Squad?.name || '',
+      status: competitor.status || 'ACTIVE',
+      ...(scoredRow ? {
+        points: scoredRow.points,
+        percentage: scoredRow.percentage,
+        dq: scoredRow.dq,
+        alphaHits: scoredRow.alphaHits,
+        charlieHits: scoredRow.charlieHits,
+        deltaHits: scoredRow.deltaHits,
+        missCount: scoredRow.missCount,
+        noShootCount: scoredRow.noShootCount,
+        proceduralCount: scoredRow.proceduralCount,
+        hitPoints: scoredRow.hitPoints,
+        penaltyPoints: scoredRow.penaltyPoints,
+        timeSeconds: scoredRow.timeSeconds,
+        stageCount: scoredRow.stageCount,
+        stages: scoredRow.stages || [],
+      } : emptyScoreTotals()),
+    });
+  }
+
+  const started = results.some((row) => (
+    Number(row.stageCount || 0) > 0 || Number(row.points || 0) > 0 || Number(row.percentage || 0) > 0
+  ));
+  if (started) {
+    results.sort((a, b) => {
+      if (Boolean(a.dq) !== Boolean(b.dq)) return a.dq ? 1 : -1;
+      return (Number(b.percentage) || Number(b.points) || 0) - (Number(a.percentage) || Number(a.points) || 0);
+    });
+  } else {
+    results.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'en'));
+  }
+
+  return {
+    matchId: match?.id || null,
+    competitionId,
+    started,
+    results: results.map((row, index) => ({ ...row, rank: index + 1 })),
+    latest: scored.latest || [],
+    updatedAt: new Date().toISOString(),
+  };
 }
 
 module.exports = { getLeaderboardForMatch, getLeaderboardForCompetition };

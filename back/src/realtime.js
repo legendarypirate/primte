@@ -35,8 +35,10 @@ async function broadcastLeaderboard(matchId) {
   try {
     const match = await Match.findByPk(matchId);
     if (!match) return;
-    const payload = await getLeaderboardForMatch(matchId, match.competitionId);
-    io.to(`comp:${match.competitionId}`).emit('leaderboard', payload);
+    const payload = match.competitionId
+      ? await getLeaderboardForCompetition(match.competitionId)
+      : await getLeaderboardForMatch(matchId, match.competitionId);
+    if (match.competitionId) io.to(`comp:${match.competitionId}`).emit('leaderboard', payload);
     io.to(`match:${matchId}`).emit('leaderboard', payload);
   } catch (err) {
     console.error('leaderboard broadcast failed', err);
