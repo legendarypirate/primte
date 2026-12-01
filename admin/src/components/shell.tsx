@@ -171,11 +171,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-screen bg-background">
         <aside
           className={cn(
-            "sticky top-0 flex h-screen shrink-0 flex-col border-r border-sidebar-border bg-sidebar py-5 text-sidebar-foreground transition-[width] duration-200",
+            "sticky top-0 flex h-screen shrink-0 flex-col border-r border-sidebar-border bg-sidebar py-3 text-sidebar-foreground transition-[width] duration-200",
             collapsed ? "w-16 px-2" : "w-65 px-4"
           )}
         >
-          <div className={cn("flex items-center pb-4", collapsed ? "justify-center" : "justify-between gap-2")}>
+          <div className={cn("flex items-center pb-2", collapsed ? "justify-center" : "justify-between gap-2")}>
             {!collapsed && (
               <Link href="/dashboard" className="flex min-w-0 items-center gap-3 px-1">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
@@ -197,8 +197,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
               {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
             </Button>
           </div>
-          <Separator className="mb-4 bg-sidebar-border" />
-          <nav className="grid flex-1 content-start gap-0.5 overflow-y-auto overflow-x-hidden" key={tick}>
+          <Separator className="mb-2 bg-sidebar-border" />
+          <nav className="grid flex-1 content-start gap-0 overflow-y-auto overflow-x-hidden" key={tick}>
             {groups.map((group, index) => {
               const hasActive = group.items.some(
                 (item) => item.href === pathname || (item.href === "/match-types" && pathname.startsWith("/divisions"))
@@ -207,16 +207,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
               return (
                 <div key={group.id} className="contents">
                   {collapsed ? (
-                    index > 0 && <div className="mx-2 my-1 border-t border-sidebar-border" />
+                    index > 0 && <div className="mx-2 border-t border-sidebar-border" />
                   ) : (
                     <button
                       type="button"
                       onClick={() => toggleGroup(group.id)}
                       disabled={hasActive}
-                      className={cn(
-                        "flex h-6 w-full items-center justify-between rounded-full px-3 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground disabled:cursor-default disabled:hover:text-muted-foreground",
-                        index > 0 && "mt-1"
-                      )}
+                      className="flex h-5 w-full items-center justify-between rounded-full px-3 text-[10px] font-medium text-muted-foreground transition-colors hover:text-foreground disabled:cursor-default disabled:hover:text-muted-foreground"
                     >
                       {group.label}
                       <ChevronDown className={cn("size-3.5 transition-transform", !open && "-rotate-90")} />
@@ -234,7 +231,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                           href={item.href}
                           title={collapsed ? item.label : undefined}
                           className={cn(
-                            "flex h-8 items-center gap-2 rounded-full text-sm transition-colors",
+                            "flex h-7 items-center gap-2 rounded-full text-[13px] leading-none transition-colors",
                             collapsed ? "justify-center px-0" : "justify-start px-3",
                             active
                               ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
@@ -250,11 +247,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
               );
             })}
           </nav>
-          <Separator className="my-4 bg-sidebar-border" />
+          <Separator className="my-2 bg-sidebar-border" />
           <Button
             variant="ghost"
             title={collapsed ? "Гарах" : undefined}
-            className={cn("h-9 rounded-full", collapsed ? "justify-center px-0" : "justify-start px-3")}
+            className={cn("h-7 rounded-full", collapsed ? "justify-center px-0" : "justify-start px-3")}
             onClick={() => {
               localStorage.removeItem("prime_admin_token");
               localStorage.removeItem("prime_admin_permissions");
