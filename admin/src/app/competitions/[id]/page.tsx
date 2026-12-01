@@ -10,6 +10,7 @@ import {
   CreditCard,
   FileText,
   Layers,
+  Plus,
   SlidersHorizontal,
   Target,
   Trophy,
@@ -28,7 +29,7 @@ import { api, tugrik } from "@/lib/api";
 import { ActionCell, IconActionButton } from "@/components/icon-action-button";
 import { DataTable, FilterField, StatusBadge, TableEmpty, useClientTable } from "@/components/data-table";
 import { FieldSelect } from "@/components/field-select";
-import { DatePicker, formatDateKey } from "@/components/date-picker";
+import { DatePicker } from "@/components/date-picker";
 import { TimeRangePicker } from "@/components/time-picker";
 import { cn } from "@/lib/utils";
 import { emptyFeeSchedule, parseFeeSchedule, FeeScheduleEditor, type FeeSchedule, type ActivityOption } from "@/components/fee-schedule-editor";
@@ -205,32 +206,78 @@ function parseSquads(raw: unknown): SquadRow[] {
   );
 }
 
-function groupedSquadSchedule(squads: SquadRow[]) {
-  const groups = new Map<string, SquadRow[]>();
-  for (const squad of squads) {
-    const key = squad.date || "";
-    const rows = groups.get(key) || [];
-    rows.push(squad);
-    groups.set(key, rows);
-  }
-  const keys = [...groups.keys()].sort((a, b) => {
-    if (!a) return 1;
-    if (!b) return -1;
-    return a.localeCompare(b);
+function squadLabelKey(label: string, fallbackIndex?: number) {
+  const key = String(label || "").trim().toLowerCase();
+  if (key) return key;
+  return fallbackIndex == null ? "" : `__blank_${fallbackIndex}`;
+}
+
+function groupedSquadsByLabel(squads: SquadRow[]) {
+  const order: string[] = [];
+  const map = new Map<string, number[]>();
+  squads.forEach((squad, index) => {
+    const key = squadLabelKey(squad.label, index);
+    if (!map.has(key)) {
+      order.push(key);
+      map.set(key, []);
+    }
+    map.get(key)!.push(index);
   });
-  return keys.map((date) => {
-    const rows = groups.get(date) || [];
+  return order.map((key) => {
+    const indexes = map.get(key) || [];
     return {
-      date,
-      dayLabel: rows.find((row) => row.dayLabel)?.dayLabel || "",
-      squads: rows,
+      key,
+      label: squads[indexes[0]]?.label || "",
+      indexes,
     };
   });
 }
 
+function slotTimeLabel(row: SquadRow) {
+  if (row.timeStart || row.timeEnd) return `${row.timeStart || "?"} – ${row.timeEnd || "?"}`;
+  return "";
+}
+
+function stagesUsedBySquad(squads: SquadRow[], label: string, exceptIndex?: number) {
+  const key = squadLabelKey(label);
+  const used = new Set<number>();
+  squads.forEach((row, index) => {
+    if (exceptIndex != null && index === exceptIndex) return;
+    if (squadLabelKey(row.label, index) !== key) return;
+    for (const number of row.stageNumbers) used.add(number);
+  });
+  return used;
+}
+
+function stageTakenBy(squads: SquadRow[], label: string, stageNumber: number, exceptIndex: number) {
+  const key = squadLabelKey(label);
+  return squads.find((row, index) => (
+    index !== exceptIndex
+    && squadLabelKey(row.label, index) === key
+    && row.stageNumbers.includes(stageNumber)
+  )) || null;
+}
+
+function nextUniqueSquadLabel(squads: SquadRow[]) {
+  const used = new Set(squads.map((row) => row.label.trim().toLowerCase()));
+  let n = 1;
+  while (used.has(`sq${n}`)) n += 1;
+  return `SQ${n}`;
+}
+
+function addTimeHours(time: string, hours: number) {
+  const match = /^(\d{1,2}):(\d{2})/.exec(String(time || "").trim());
+  const startH = match ? Number(match[1]) : 13;
+  const startM = match ? Number(match[2]) : 0;
+  const total = Math.min(23 * 60 + 59, Math.max(0, startH * 60 + startM + hours * 60));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
 function nextSquad(form: CompetitionForm): SquadRow {
   return {
-    label: `SQ${form.squads.length + 1}`,
+    label: nextUniqueSquadLabel(form.squads),
     dayLabel: "",
     date: form.eventDate || "",
     timeStart: "09:00",
@@ -238,6 +285,23 @@ function nextSquad(form: CompetitionForm): SquadRow {
     finalDayStart: "",
     finalDayEnd: "",
     stageNumbers: form.stages.map((stage) => stage.number),
+  };
+}
+
+function nextSquadSlot(form: CompetitionForm, label: string): SquadRow {
+  const key = squadLabelKey(label);
+  const siblings = form.squads.filter((row, index) => squadLabelKey(row.label, index) === key);
+  const last = siblings[siblings.length - 1];
+  const used = stagesUsedBySquad(form.squads, label);
+  return {
+    label,
+    dayLabel: last?.dayLabel || "",
+    date: last?.date || form.eventDate || "",
+    timeStart: last?.timeEnd || "13:00",
+    timeEnd: addTimeHours(last?.timeEnd || "13:00", 4),
+    finalDayStart: "",
+    finalDayEnd: "",
+    stageNumbers: form.stages.map((stage) => stage.number).filter((number) => !used.has(number)),
   };
 }
 
@@ -448,20 +512,69 @@ export default function CompetitionDetailPage() {
 
   function patchSquad(index: number, patch: Partial<SquadRow>) {
     setForm((current) => {
-      const squads = current.squads.map((row, i) => (i === index ? { ...row, ...patch } : row));
+      const squads = current.squads.map((row, i) => {
+        if (i !== index) return row;
+        const next = { ...row, ...patch };
+        if (patch.label !== undefined) {
+          const used = stagesUsedBySquad(current.squads, patch.label, index);
+          next.stageNumbers = next.stageNumbers.filter((n) => !used.has(n));
+        }
+        return next;
+      });
       return { ...current, squads: patch.date !== undefined ? withDayLabels(squads) : squads };
     });
   }
 
+  function renameSquadGroup(indexes: number[], label: string) {
+    setForm((current) => {
+      const destUsed = new Set<number>();
+      current.squads.forEach((row, i) => {
+        if (indexes.includes(i)) return;
+        if (squadLabelKey(row.label, i) !== squadLabelKey(label)) return;
+        for (const number of row.stageNumbers) destUsed.add(number);
+      });
+      const remaining = new Set(destUsed);
+      const squads = current.squads.map((row, i) => {
+        if (!indexes.includes(i)) return row;
+        const stageNumbers = row.stageNumbers.filter((n) => !remaining.has(n));
+        for (const number of stageNumbers) remaining.add(number);
+        return { ...row, label };
+      });
+      return { ...current, squads };
+    });
+  }
+
+  function addSquadSlot(label: string) {
+    const used = stagesUsedBySquad(form.squads, label);
+    if (form.stages.length && form.stages.every((stage) => used.has(stage.number))) {
+      toast.message("Энэ скуадын бүх стэйж хуваарилсан. Өөр цаг дээрх стэйжийг болиулаад энд сонгоно.");
+    }
+    setForm((current) => ({
+      ...current,
+      squads: withDayLabels([...current.squads, nextSquadSlot(current, label)]),
+    }));
+  }
+
+  function deleteSquadIndexes(indexes: number[]) {
+    const remove = new Set(indexes);
+    setForm((current) => ({
+      ...current,
+      squads: withDayLabels(current.squads.filter((_, i) => !remove.has(i))),
+    }));
+  }
+
   function toggleSquadStage(index: number, stageNumber: number) {
     setForm((current) => {
-      const squads = current.squads.map((row, i) => {
-        if (i !== index) return row;
-        const has = row.stageNumbers.includes(stageNumber);
+      const row = current.squads[index];
+      if (!row) return current;
+      const has = row.stageNumbers.includes(stageNumber);
+      if (!has && stageTakenBy(current.squads, row.label, stageNumber, index)) return current;
+      const squads = current.squads.map((item, i) => {
+        if (i !== index) return item;
         const stageNumbers = has
-          ? row.stageNumbers.filter((n) => n !== stageNumber)
-          : [...row.stageNumbers, stageNumber].sort((a, b) => a - b);
-        return { ...row, stageNumbers };
+          ? item.stageNumbers.filter((n) => n !== stageNumber)
+          : [...item.stageNumbers, stageNumber].sort((a, b) => a - b);
+        return { ...item, stageNumbers };
       });
       return { ...current, squads };
     });
@@ -889,7 +1002,7 @@ export default function CompetitionDetailPage() {
               <div>
                 <CardTitle>Скуад & хуваарь</CardTitle>
                 <p className="mt-0.5 text-sm text-muted-foreground">
-                  Скуад бүрт огноо, цаг, стэйж сонгоно. Хуваарь эндээс автоматаар гарна.
+                  Нэг скуад нэг стэйжийг нэг л удаа явна. Цаг нэмээд үлдсэн стэйжээ хуваана.
                 </p>
               </div>
               <Button
@@ -900,7 +1013,8 @@ export default function CompetitionDetailPage() {
                   squads: withDayLabels([...current.squads, nextSquad(current)]),
                 }))}
               >
-                + Нэмэх
+                <Plus className="size-4" />
+                Скуад нэмэх
               </Button>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -908,107 +1022,151 @@ export default function CompetitionDetailPage() {
                 <div className="space-y-1"><Label>Нэг скуад</Label><Input type="number" value={form.squadCapacity} onChange={(e) => setForm({ ...form, squadCapacity: Number(e.target.value) })} /></div>
                 <div className="space-y-1"><Label>Нэг ээлжинд</Label><Input type="number" value={form.squadsPerShift} onChange={(e) => setForm({ ...form, squadsPerShift: Number(e.target.value) })} /></div>
               </div>
-              {groupedSquadSchedule(form.squads).map((group) => (
-                <div key={group.date || group.dayLabel || "undated"} className="space-y-3">
-                  <div className="text-sm font-semibold">
-                    {[group.dayLabel, formatDateKey(group.date) || group.date || "Огноогүй"].filter(Boolean).join(" · ")}
-                  </div>
-                  {group.squads.map((sq) => {
-                    const i = form.squads.indexOf(sq);
-                    return (
-                      <div key={`${sq.label}-${i}`} className="space-y-3 rounded-xl border p-3">
-                        <div className="grid gap-2 md:grid-cols-[8rem_1fr_auto]">
-                          <div className="space-y-1">
-                            <Label>Скуад</Label>
-                            <Input
-                              placeholder="SQ1"
-                              value={sq.label}
-                              onChange={(e) => patchSquad(i, { label: e.target.value })}
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <Label>Огноо</Label>
-                            <DatePicker
-                              value={sq.date}
-                              minDate={form.eventDate || undefined}
-                              maxDate={form.eventEndDate || form.eventDate || undefined}
-                              onChange={(date) => patchSquad(i, { date })}
-                            />
-                          </div>
-                          <div className="flex items-end">
-                            <IconActionButton
-                              action="delete"
-                              onClick={() => setForm((current) => ({
-                                ...current,
-                                squads: withDayLabels(current.squads.filter((_, j) => j !== i)),
-                              }))}
-                            />
-                          </div>
-                        </div>
-                        <div className="space-y-1">
-                          <Label>Цаг</Label>
-                          <TimeRangePicker
-                            start={sq.timeStart}
-                            end={sq.timeEnd}
-                            onStart={(timeStart) => patchSquad(i, { timeStart })}
-                            onEnd={(timeEnd) => patchSquad(i, { timeEnd })}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <Label>Стэйж</Label>
-                            {form.stages.length > 0 && (
-                              <button
-                                type="button"
-                                className="text-xs text-primary hover:underline"
-                                onClick={() => patchSquad(i, {
-                                  stageNumbers: sq.stageNumbers.length === form.stages.length
-                                    ? []
-                                    : form.stages.map((stage) => stage.number),
-                                })}
-                              >
-                                {sq.stageNumbers.length === form.stages.length ? "Бүгдийг болих" : "Бүгдийг сонгох"}
-                              </button>
+              {groupedSquadsByLabel(form.squads).map((group) => {
+                const assigned = new Set(group.indexes.flatMap((idx) => form.squads[idx]?.stageNumbers || []));
+                const totalStages = form.stages.length;
+                const squadLabel = form.squads[group.indexes[0]]?.label || group.label;
+                return (
+                  <div key={group.key} className="space-y-3 rounded-xl border p-4">
+                    <div className="flex flex-wrap items-end gap-2">
+                      <div className="w-28 space-y-1">
+                        <Label>Скуад</Label>
+                        <Input
+                          placeholder="SQ1"
+                          value={group.label}
+                          onChange={(e) => renameSquadGroup(group.indexes, e.target.value)}
+                        />
+                      </div>
+                      <p className="mb-2 flex-1 text-xs text-muted-foreground">
+                        {group.indexes.length} цаг
+                        {totalStages > 0 && ` · стэйж ${assigned.size}/${totalStages}`}
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => addSquadSlot(squadLabel || nextUniqueSquadLabel(form.squads))}
+                      >
+                        <Plus className="size-4" />
+                        Цаг нэмэх
+                      </Button>
+                      <IconActionButton
+                        action="delete"
+                        onClick={() => deleteSquadIndexes(group.indexes)}
+                      />
+                    </div>
+                    {group.indexes.map((i, slotIndex) => {
+                      const sq = form.squads[i];
+                      if (!sq) return null;
+                      const takenElsewhere = new Set(
+                        group.indexes
+                          .filter((idx) => idx !== i)
+                          .flatMap((idx) => form.squads[idx]?.stageNumbers || []),
+                      );
+                      const available = form.stages
+                        .map((stage) => stage.number)
+                        .filter((number) => !takenElsewhere.has(number));
+                      const allAvailableSelected = available.length > 0
+                        && available.every((number) => sq.stageNumbers.includes(number));
+                      return (
+                        <div key={`${group.key}-${i}`} className="space-y-3 rounded-lg border bg-muted/30 p-3">
+                          <div className="flex flex-wrap items-end gap-2">
+                            <div className="min-w-36 flex-1 space-y-1">
+                              <Label>Огноо {sq.dayLabel ? `· ${sq.dayLabel}` : ""}</Label>
+                              <DatePicker
+                                value={sq.date}
+                                minDate={form.eventDate || undefined}
+                                maxDate={form.eventEndDate || form.eventDate || undefined}
+                                onChange={(date) => patchSquad(i, { date })}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label>Цаг {slotIndex + 1}</Label>
+                              <TimeRangePicker
+                                start={sq.timeStart}
+                                end={sq.timeEnd}
+                                onStart={(timeStart) => patchSquad(i, { timeStart })}
+                                onEnd={(timeEnd) => patchSquad(i, { timeEnd })}
+                              />
+                            </div>
+                            {group.indexes.length > 1 && (
+                              <IconActionButton
+                                action="delete"
+                                onClick={() => deleteSquadIndexes([i])}
+                              />
                             )}
                           </div>
-                          {form.stages.length ? (
-                            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                              {form.stages.map((stage) => (
-                                <label
-                                  key={stage.number}
-                                  className="flex cursor-pointer items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm"
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <Label>Стэйж</Label>
+                              {form.stages.length > 0 && available.length > 0 && (
+                                <button
+                                  type="button"
+                                  className="text-xs text-primary hover:underline"
+                                  onClick={() => patchSquad(i, {
+                                    stageNumbers: allAvailableSelected ? [] : available,
+                                  })}
                                 >
-                                  <input
-                                    type="checkbox"
-                                    checked={sq.stageNumbers.includes(stage.number)}
-                                    onChange={() => toggleSquadStage(i, stage.number)}
-                                    className="size-4 accent-primary"
-                                  />
-                                  <span>
-                                    <span className="font-medium">{stageTitle(stage)}</span>
-                                    {stage.minShots > 0 && (
-                                      <span className="ml-1 text-[11px] text-muted-foreground">
-                                        {stage.minShots} буудалт
-                                      </span>
-                                    )}
-                                  </span>
-                                </label>
-                              ))}
+                                  {allAvailableSelected ? "Болих" : "Үлдсэнийг сонгох"}
+                                </button>
+                              )}
                             </div>
-                          ) : (
-                            <p className="text-sm text-muted-foreground">
-                              Эхлээд <span className="font-medium">Stage</span> таб дээр стэйж нэмнэ үү. Скуадын стэйжүүд тэндээс гарна.
-                            </p>
-                          )}
+                            {form.stages.length ? (
+                              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                                {form.stages.map((stage) => {
+                                  const checked = sq.stageNumbers.includes(stage.number);
+                                  const takenIndex = !checked
+                                    ? group.indexes.find((idx) => idx !== i && form.squads[idx]?.stageNumbers.includes(stage.number))
+                                    : undefined;
+                                  const taken = takenIndex == null ? null : form.squads[takenIndex];
+                                  return (
+                                    <label
+                                      key={stage.number}
+                                      className={cn(
+                                        "flex items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm",
+                                        taken ? "cursor-not-allowed opacity-50" : "cursor-pointer",
+                                      )}
+                                      title={taken ? `${taken.label} · ${slotTimeLabel(taken)} дээр сонгосон` : undefined}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        disabled={Boolean(taken)}
+                                        onChange={() => toggleSquadStage(i, stage.number)}
+                                        className="size-4 accent-primary"
+                                      />
+                                      <span>
+                                        <span className="font-medium">{stageTitle(stage)}</span>
+                                        {stage.minShots > 0 && (
+                                          <span className="ml-1 text-[11px] text-muted-foreground">
+                                            {stage.minShots} буудалт
+                                          </span>
+                                        )}
+                                        {taken && (
+                                          <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                                            {slotTimeLabel(taken) || taken.date} дээр
+                                          </span>
+                                        )}
+                                      </span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <p className="text-sm text-muted-foreground">
+                                Эхлээд <span className="font-medium">Stage</span> таб дээр стэйж нэмнэ үү. Скуадын стэйжүүд тэндээс гарна.
+                              </p>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
+                      );
+                    })}
+                  </div>
+                );
+              })}
               {!form.squads.length && (
                 <p className="py-6 text-center text-sm text-muted-foreground">
-                  Скуад алга. «Нэмэх» дарж SQ1, SQ2… үүсгээд огноо, цаг, стэйжээ сонгоно уу.
+                  Скуад алга. «Скуад нэмэх» дарж SQ1, SQ2… үүсгээд цаг, стэйжээ хуваана уу.
                 </p>
               )}
             </CardContent>

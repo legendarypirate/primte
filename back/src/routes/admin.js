@@ -208,8 +208,20 @@ function sanitizeSquads(squads, stages) {
         stageNumbers,
       };
     });
-  const uniqueDates = [...new Set(cleaned.map((row) => row.date).filter(Boolean))].sort();
-  return cleaned.map((row) => ({
+  const seenByLabel = new Map();
+  const uniqueStages = cleaned.map((row) => {
+    const key = row.label.toLowerCase();
+    const seen = seenByLabel.get(key) || new Set();
+    const stageNumbers = row.stageNumbers.filter((n) => {
+      if (seen.has(n)) return false;
+      seen.add(n);
+      return true;
+    });
+    seenByLabel.set(key, seen);
+    return { ...row, stageNumbers };
+  });
+  const uniqueDates = [...new Set(uniqueStages.map((row) => row.date).filter(Boolean))].sort();
+  return uniqueStages.map((row) => ({
     ...row,
     dayLabel: row.date ? `Day ${uniqueDates.indexOf(row.date) + 1}` : row.dayLabel,
   }));
