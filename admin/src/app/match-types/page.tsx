@@ -211,7 +211,7 @@ export default function MatchSetupPage() {
     <Shell>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-heading text-3xl text-primary">Төрөл, ангилал</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Төрөл, ангилал</h1>
           <p className="text-sm text-muted-foreground">Төрөлд ангилал холбоно. Хүний категори IPSC Individual Categories дүрмээр (нас, хүйс, шилжилт).</p>
         </div>
         {tab === "divisions" ? (

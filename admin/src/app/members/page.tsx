@@ -478,7 +478,7 @@ export default function MembersPage() {
   return (
     <Shell>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-3xl text-primary">Гишүүд</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Гишүүд</h1>
         <div className="flex flex-wrap items-center gap-2">
           {canAddXp && (
             <Button variant="outline" disabled={!selectedCount} onClick={() => setXpOpen(true)}>

@@ -124,7 +124,7 @@ export default function JudgesPage() {
   return (
     <Shell>
       <div className="mb-6">
-        <h1 className="font-heading text-3xl text-primary">Шүүгчид</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Шүүгчид</h1>
         <p className="text-sm text-muted-foreground">
           Зөвхөн гишүүнээс шүүгч нэмнэ. Тэд гишүүний нэвтрэх нэр, нууц үгээр PRIME Judge апп-д нэвтэрнэ.
         </p>

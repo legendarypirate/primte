@@ -195,7 +195,7 @@ export default function ProductsPage() {
     <Shell>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-heading text-3xl text-primary">Бараа</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Бараа</h1>
           <p className="text-sm text-muted-foreground">{items.length} бараа · {categories.length} ангилал</p>
         </div>
         {tab === "categories" ? (

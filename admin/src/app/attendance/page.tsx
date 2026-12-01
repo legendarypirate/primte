@@ -106,7 +106,7 @@ export default function AttendancePage() {
     <Shell>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-heading text-3xl text-primary">Ирц / QR</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Ирц / QR</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Гишүүн аппаараа уншуулна. 1 цаг = 1 XP. QR {left} сек дараа шинэчлэгдэнэ.
           </p>

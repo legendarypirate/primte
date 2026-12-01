@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { saveSession } from "@/lib/auth";
+import { AdminTheme } from "@/components/admin-theme";
 
 export default function SiteEditorLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -19,5 +20,9 @@ export default function SiteEditorLayout({ children }: { children: React.ReactNo
       .catch(() => router.replace("/login"));
   }, [router]);
 
-  return <div className="min-h-screen bg-background">{children}</div>;
+  return (
+    <AdminTheme>
+      <div className="min-h-screen bg-background">{children}</div>
+    </AdminTheme>
+  );
 }

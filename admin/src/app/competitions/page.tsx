@@ -98,7 +98,7 @@ export default function CompetitionsPage() {
   return (
     <Shell>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-3xl text-primary">Тэмцээн</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Тэмцээн</h1>
         <Button onClick={() => { setForm(empty); setOpen(true); }}>
           <Plus className="size-4" /> Шинэ тэмцээн
         </Button>

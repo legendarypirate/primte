@@ -97,7 +97,7 @@ export default function RbacPage() {
     <Shell>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-heading text-3xl text-primary">Эрх, үүрэг</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Эрх, үүрэг</h1>
           <p className="text-sm text-muted-foreground">
             Админ вэб, Prime апп, Score апп тус бүрийн 4 төрлийн эрхийг эндээс тохируулна.
           </p>

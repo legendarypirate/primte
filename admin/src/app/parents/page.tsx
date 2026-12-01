@@ -89,7 +89,7 @@ export default function ParentsPage() {
   return (
     <Shell>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-3xl text-primary">Эцэг эх</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Эцэг эх</h1>
         {canAny("parents.manage", "members.create") && (
           <Button
             onClick={() => {

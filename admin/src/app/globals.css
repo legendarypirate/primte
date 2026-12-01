@@ -123,6 +123,85 @@ body {
   font-family: var(--font-nunito), "Nunito", sans-serif;
 }
 
+/* Admin console — Inter + car_camer blue, dark-purple sidebar */
+html.admin-theme,
+.admin-theme-root {
+  --font-sans: var(--font-inter), Inter, "Noto Sans", sans-serif;
+  --font-heading: var(--font-inter), Inter, "Noto Sans", sans-serif;
+  --background: oklch(0.985 0.004 250);
+  --foreground: oklch(0.205 0.02 250);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.205 0.02 250);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.205 0.02 250);
+  --primary: oklch(0.45 0.14 250);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.96 0.01 250);
+  --secondary-foreground: oklch(0.25 0.03 250);
+  --muted: oklch(0.96 0.008 250);
+  --muted-foreground: oklch(0.5 0.02 250);
+  --accent: oklch(0.95 0.02 250);
+  --accent-foreground: oklch(0.25 0.04 250);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.91 0.01 250);
+  --input: oklch(0.91 0.01 250);
+  --ring: oklch(0.45 0.14 250);
+  --chart-1: oklch(0.55 0.16 250);
+  --chart-2: oklch(0.7 0.14 155);
+  --chart-3: oklch(0.75 0.14 80);
+  --chart-4: oklch(0.6 0.12 300);
+  --chart-5: oklch(0.65 0.18 25);
+  --radius: 0.75rem;
+  --sidebar: oklch(0.24 0.07 292);
+  --sidebar-foreground: oklch(0.96 0.015 292);
+  --sidebar-primary: oklch(0.55 0.14 250);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.33 0.07 292);
+  --sidebar-accent-foreground: oklch(0.98 0.02 250);
+  --sidebar-border: oklch(0.34 0.05 292);
+  --sidebar-ring: oklch(0.55 0.14 250);
+  color: var(--foreground);
+  background: var(--background);
+  font-family: var(--font-inter), Inter, "Noto Sans", sans-serif;
+}
+
+html.admin-theme,
+html.admin-theme body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-inter), Inter, "Noto Sans", sans-serif;
+}
+
+html.admin-theme.dark,
+html.admin-theme.dark .admin-theme-root,
+.dark .admin-theme-root {
+  --background: oklch(0.2 0.04 292);
+  --foreground: oklch(0.96 0.01 292);
+  --card: oklch(0.26 0.045 292);
+  --card-foreground: oklch(0.96 0.01 292);
+  --popover: oklch(0.26 0.045 292);
+  --popover-foreground: oklch(0.96 0.01 292);
+  --primary: oklch(0.62 0.14 250);
+  --primary-foreground: oklch(0.16 0.04 250);
+  --secondary: oklch(0.3 0.04 292);
+  --secondary-foreground: oklch(0.96 0.01 292);
+  --muted: oklch(0.3 0.04 292);
+  --muted-foreground: oklch(0.75 0.03 292);
+  --accent: oklch(0.32 0.05 292);
+  --accent-foreground: oklch(0.96 0.02 250);
+  --border: oklch(0.36 0.04 292);
+  --input: oklch(0.36 0.04 292);
+  --ring: oklch(0.62 0.14 250);
+  --sidebar: oklch(0.18 0.05 292);
+  --sidebar-foreground: oklch(0.96 0.015 292);
+  --sidebar-primary: oklch(0.62 0.14 250);
+  --sidebar-primary-foreground: oklch(0.16 0.04 250);
+  --sidebar-accent: oklch(0.28 0.06 292);
+  --sidebar-accent-foreground: oklch(0.98 0.02 250);
+  --sidebar-border: oklch(0.3 0.04 292);
+  --sidebar-ring: oklch(0.62 0.14 250);
+}
+
 button,
 input,
 textarea,
@@ -202,7 +281,7 @@ optgroup {
   overflow: hidden;
   background: var(--popover);
   color: var(--popover-foreground);
-  box-shadow: 0 12px 32px rgba(20, 51, 38, 0.12);
+  box-shadow: 0 12px 32px color-mix(in oklch, var(--foreground) 12%, transparent);
 }
 
 .club-time-picker .react-datepicker__header {

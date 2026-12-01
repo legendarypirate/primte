@@ -29,7 +29,7 @@ export default function TransactionsPage() {
 
   return (
     <Shell>
-      <h1 className="mb-6 font-heading text-3xl text-primary">Гүйлгээ</h1>
+      <h1 className="mb-6 text-2xl font-semibold tracking-tight">Гүйлгээ</h1>
       <DataTable
             search={query}
             onSearchChange={setQuery}

@@ -40,7 +40,7 @@ export default function OrdersPage() {
 
   return (
     <Shell>
-      <h1 className="mb-6 font-heading text-3xl text-primary">Захиалга</h1>
+      <h1 className="mb-6 text-2xl font-semibold tracking-tight">Захиалга</h1>
       <DataTable
             search={query}
             onSearchChange={setQuery}

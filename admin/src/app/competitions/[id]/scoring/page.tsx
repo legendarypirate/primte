@@ -72,7 +72,7 @@ export default function CompetitionScoringPage() {
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <Link href={`/competitions/${id}`} className="text-sm text-muted-foreground hover:text-primary">← {title}</Link>
-          <h1 className="font-heading text-3xl text-primary">Оноо & үр дүн</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Оноо & үр дүн</h1>
           <p className="text-sm text-muted-foreground">
             {overview?.competition.eventDate ? String(overview.competition.eventDate).slice(0, 10) : ""}
             {overview?.competition.location ? ` · ${overview.competition.location}` : ""}

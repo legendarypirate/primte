@@ -94,7 +94,7 @@ export default function CompetitionLevelsPage() {
     <Shell>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-heading text-3xl text-primary">Түвшин</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Түвшин</h1>
           <p className="text-sm text-muted-foreground">
             Тэмцээний түвшинг эндээс нэмнэ. Үүсгэх, засах үед эдгээрээс сонгоно.
           </p>

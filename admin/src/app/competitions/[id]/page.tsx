@@ -703,7 +703,7 @@ export default function CompetitionDetailPage() {
         <div className="space-y-1">
           <Link href="/competitions" className="text-sm text-muted-foreground hover:text-primary">← Тэмцээний жагсаалт</Link>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-heading text-3xl text-primary">{form.title || "Тэмцээн"}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">{form.title || "Тэмцээн"}</h1>
             <StatusBadge active={published} activeLabel="Нийтэлсэн" inactiveLabel="Ноорог" />
           </div>
           <p className="text-base text-muted-foreground">{joined}/{form.capacity} оролцогч · {tugrik(form.fee)}</p>
@@ -1302,7 +1302,7 @@ export default function CompetitionDetailPage() {
             <Card>
               <CardContent className="pt-6">
                 <div className="text-xs text-muted-foreground">Төлбөр төлөгдсөн дүн</div>
-                <div className="mt-1 font-heading text-2xl text-emerald-400">{tugrik(totalPaid)}</div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums text-primary">{tugrik(totalPaid)}</div>
                 <div className="text-xs text-muted-foreground">
                   {registrations.filter((r) => r.status === "confirmed" || r.status === "paid").length} баталгаажсан бүртгэлээс
                 </div>

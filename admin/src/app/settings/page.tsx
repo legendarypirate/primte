@@ -231,7 +231,7 @@ export default function SettingsPage() {
   return (
     <Shell>
       <div id="club-picker-portal" />
-      <h1 className="mb-6 font-heading text-3xl text-primary">Тохиргоо</h1>
+      <h1 className="mb-6 text-2xl font-semibold tracking-tight">Тохиргоо</h1>
       <Card className="mb-6">
         <CardHeader>
           <CardTitle>Апп-ын лого</CardTitle>

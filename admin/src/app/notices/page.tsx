@@ -177,7 +177,7 @@ export default function NoticesPage() {
   return (
     <Shell>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-3xl text-primary">Мэдэгдэл</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Мэдэгдэл</h1>
         <Button onClick={() => { setForm(emptyForm); setOpen(true); }}>
           <Plus className="size-4" /> Шинэ мэдэгдэл
         </Button>

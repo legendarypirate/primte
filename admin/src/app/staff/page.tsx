@@ -114,7 +114,7 @@ export default function StaffPage() {
     <Shell>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-heading text-3xl text-primary">Админ хэрэглэгч</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Админ хэрэглэгч</h1>
           <p className="text-sm text-muted-foreground">Админд Ерөнхий / Ахлах / Админ / Туслах төрөл онооно.</p>
         </div>
         <Button onClick={openCreate}><Plus className="size-4" /> Шинэ админ</Button>
