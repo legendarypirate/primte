@@ -183,14 +183,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 </span>
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold">PRIME</span>
-                  <span className="block truncate text-xs text-sidebar-foreground/70">{roleName || "Админ самбар"}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{roleName || "Админ самбар"}</span>
                 </span>
               </Link>
             )}
             <Button
               variant="ghost"
               size="icon-sm"
-              className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               onClick={toggleCollapsed}
               title={collapsed ? "Цэс дэлгэх" : "Цэс хураах"}
               aria-label={collapsed ? "Цэс дэлгэх" : "Цэс хураах"}
@@ -199,54 +198,51 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </Button>
           </div>
           <Separator className="mb-4 bg-sidebar-border" />
-          <nav className="flex-1 space-y-3 overflow-y-auto overflow-x-hidden" key={tick}>
+          <nav className="grid flex-1 content-start gap-3 overflow-y-auto overflow-x-hidden" key={tick}>
             {groups.map((group, index) => {
               const hasActive = group.items.some(
                 (item) => item.href === pathname || (item.href === "/match-types" && pathname.startsWith("/divisions"))
               );
               const open = collapsed || hasActive || !closedGroups.includes(group.id);
               return (
-                <div key={group.id}>
+                <div key={group.id} className="grid gap-1">
                   {collapsed ? (
-                    index > 0 && <div className="mx-2 mb-1.5 border-t border-sidebar-border" />
+                    index > 0 && <div className="mx-2 mb-1 border-t border-sidebar-border" />
                   ) : (
                     <button
                       type="button"
                       onClick={() => toggleGroup(group.id)}
                       disabled={hasActive}
-                      className="flex w-full items-center justify-between rounded-lg px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/55 transition-colors hover:text-sidebar-foreground disabled:cursor-default disabled:hover:text-sidebar-foreground/55"
+                      className="flex w-full items-center justify-between rounded-full px-3 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground disabled:cursor-default disabled:hover:text-muted-foreground"
                     >
                       {group.label}
                       <ChevronDown className={cn("size-3.5 transition-transform", !open && "-rotate-90")} />
                     </button>
                   )}
-                  {open && (
-                    <div className="mt-0.5 space-y-0.5">
-                      {group.items.map((item) => {
-                        const active =
-                          pathname === item.href ||
-                          (item.href === "/match-types" && pathname.startsWith("/divisions"));
-                        const Icon = item.icon;
-                        return (
-                          <Link
-                            key={item.href}
-                            href={item.href}
-                            title={collapsed ? item.label : undefined}
-                            className={cn(
-                              "flex items-center gap-2.5 rounded-lg py-1.5 text-sm transition-colors",
-                              collapsed ? "justify-center px-0" : "px-3",
-                              active
-                                ? "bg-primary text-primary-foreground"
-                                : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                            )}
-                          >
-                            <Icon className="size-4 shrink-0" />
-                            {!collapsed && <span className="truncate">{item.label}</span>}
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  )}
+                  {open &&
+                    group.items.map((item) => {
+                      const active =
+                        pathname === item.href ||
+                        (item.href === "/match-types" && pathname.startsWith("/divisions"));
+                      const Icon = item.icon;
+                      return (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          title={collapsed ? item.label : undefined}
+                          className={cn(
+                            "flex h-9 items-center gap-2 rounded-full text-sm transition-colors",
+                            collapsed ? "justify-center px-0" : "justify-start px-3",
+                            active
+                              ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                              : "text-sidebar-foreground hover:bg-muted"
+                          )}
+                        >
+                          <Icon className="size-4 shrink-0" />
+                          {!collapsed && <span className="truncate">{item.label}</span>}
+                        </Link>
+                      );
+                    })}
                 </div>
               );
             })}
@@ -255,10 +251,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <Button
             variant="ghost"
             title={collapsed ? "Гарах" : undefined}
-            className={cn(
-              "h-8 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-              collapsed ? "justify-center px-0" : "justify-start px-3"
-            )}
+            className={cn("h-9 rounded-full", collapsed ? "justify-center px-0" : "justify-start px-3")}
             onClick={() => {
               localStorage.removeItem("prime_admin_token");
               localStorage.removeItem("prime_admin_permissions");

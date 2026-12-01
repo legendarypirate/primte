@@ -123,7 +123,7 @@ body {
   font-family: var(--font-nunito), "Nunito", sans-serif;
 }
 
-/* Admin console — Inter + car_camer blue, dark-purple sidebar */
+/* Admin console — Inter + car_camer blue / light sidebar */
 html.admin-theme,
 .admin-theme-root {
   --font-sans: var(--font-inter), Inter, "Noto Sans", sans-serif;
@@ -152,14 +152,14 @@ html.admin-theme,
   --chart-4: oklch(0.6 0.12 300);
   --chart-5: oklch(0.65 0.18 25);
   --radius: 0.75rem;
-  --sidebar: oklch(0.24 0.07 292);
-  --sidebar-foreground: oklch(0.96 0.015 292);
-  --sidebar-primary: oklch(0.55 0.14 250);
+  --sidebar: oklch(1 0 0);
+  --sidebar-foreground: oklch(0.25 0.02 250);
+  --sidebar-primary: oklch(0.45 0.14 250);
   --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.33 0.07 292);
-  --sidebar-accent-foreground: oklch(0.98 0.02 250);
-  --sidebar-border: oklch(0.34 0.05 292);
-  --sidebar-ring: oklch(0.55 0.14 250);
+  --sidebar-accent: oklch(0.95 0.03 250);
+  --sidebar-accent-foreground: oklch(0.3 0.08 250);
+  --sidebar-border: oklch(0.93 0.01 250);
+  --sidebar-ring: oklch(0.45 0.14 250);
   color: var(--foreground);
   background: var(--background);
   font-family: var(--font-inter), Inter, "Noto Sans", sans-serif;
@@ -192,12 +192,12 @@ html.admin-theme.dark .admin-theme-root,
   --border: oklch(0.36 0.04 292);
   --input: oklch(0.36 0.04 292);
   --ring: oklch(0.62 0.14 250);
-  --sidebar: oklch(0.18 0.05 292);
-  --sidebar-foreground: oklch(0.96 0.015 292);
+  --sidebar: oklch(0.22 0.03 292);
+  --sidebar-foreground: oklch(0.96 0.01 292);
   --sidebar-primary: oklch(0.62 0.14 250);
   --sidebar-primary-foreground: oklch(0.16 0.04 250);
-  --sidebar-accent: oklch(0.28 0.06 292);
-  --sidebar-accent-foreground: oklch(0.98 0.02 250);
+  --sidebar-accent: oklch(0.32 0.05 292);
+  --sidebar-accent-foreground: oklch(0.96 0.02 250);
   --sidebar-border: oklch(0.3 0.04 292);
   --sidebar-ring: oklch(0.62 0.14 250);
 }
