@@ -198,22 +198,25 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </Button>
           </div>
           <Separator className="mb-4 bg-sidebar-border" />
-          <nav className="grid flex-1 content-start gap-3 overflow-y-auto overflow-x-hidden" key={tick}>
+          <nav className="grid flex-1 content-start gap-0.5 overflow-y-auto overflow-x-hidden" key={tick}>
             {groups.map((group, index) => {
               const hasActive = group.items.some(
                 (item) => item.href === pathname || (item.href === "/match-types" && pathname.startsWith("/divisions"))
               );
               const open = collapsed || hasActive || !closedGroups.includes(group.id);
               return (
-                <div key={group.id} className="grid gap-1">
+                <div key={group.id} className="contents">
                   {collapsed ? (
-                    index > 0 && <div className="mx-2 mb-1 border-t border-sidebar-border" />
+                    index > 0 && <div className="mx-2 my-1 border-t border-sidebar-border" />
                   ) : (
                     <button
                       type="button"
                       onClick={() => toggleGroup(group.id)}
                       disabled={hasActive}
-                      className="flex w-full items-center justify-between rounded-full px-3 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground disabled:cursor-default disabled:hover:text-muted-foreground"
+                      className={cn(
+                        "flex h-6 w-full items-center justify-between rounded-full px-3 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground disabled:cursor-default disabled:hover:text-muted-foreground",
+                        index > 0 && "mt-1"
+                      )}
                     >
                       {group.label}
                       <ChevronDown className={cn("size-3.5 transition-transform", !open && "-rotate-90")} />
@@ -231,7 +234,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                           href={item.href}
                           title={collapsed ? item.label : undefined}
                           className={cn(
-                            "flex h-9 items-center gap-2 rounded-full text-sm transition-colors",
+                            "flex h-8 items-center gap-2 rounded-full text-sm transition-colors",
                             collapsed ? "justify-center px-0" : "justify-start px-3",
                             active
                               ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
