@@ -1,5 +1,33 @@
 const { Op } = require('sequelize');
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value) {
+  return UUID_RE.test(String(value || '').trim());
+}
+
+function slugify(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+async function findCompetitionByRef(id, options = {}) {
+  const { Competition } = require('../models');
+  const ref = String(id || '').trim();
+  if (!ref) return null;
+  if (isUuid(ref)) {
+    return Competition.findByPk(ref, options);
+  }
+  const rows = await Competition.findAll(options);
+  const slug = slugify(ref);
+  return rows.find((row) => {
+    const titleSlug = slugify(row.title);
+    return titleSlug === slug || titleSlug.startsWith(`${slug}-`) || slug.startsWith(`${titleSlug}-`);
+  }) || null;
+}
+
 const DEFAULT_COMPETITION_LEVELS = [
   { name: 'Level I', rank: 1, sortOrder: 1 },
   { name: 'Level II', rank: 2, sortOrder: 2 },
@@ -73,6 +101,9 @@ async function ensureCompetitionLevels() {
 }
 
 module.exports = {
+  isUuid,
+  slugify,
+  findCompetitionByRef,
   isPublishedCompetition,
   publicCompetitionWhere,
   haltIfNotPublic,

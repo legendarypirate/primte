@@ -21,7 +21,7 @@ const {
 const { requireParent } = require('../middleware/auth');
 const { loadClubStatus } = require('../services/clubStatus');
 const { filterNoticesForTypeIds } = require('../domain/notices');
-const { publicCompetitionWhere, haltIfNotPublic, competitionLookupInclude } = require('../domain/competitions');
+const { publicCompetitionWhere, haltIfNotPublic, competitionLookupInclude, findCompetitionByRef } = require('../domain/competitions');
 const competitionIncludes = competitionLookupInclude({ MatchType, CompetitionLevel });
 const { listPointHistory } = require('../services/pointLedger');
 const { matchPermissionForCompetition } = require('../rbac/catalog');
@@ -155,7 +155,7 @@ router.get('/competitions', async (req, res) => {
 
 router.get('/competitions/:id', async (req, res) => {
   const children = await loadParentChildren(req.parent.id);
-  const competition = await Competition.findByPk(req.params.id, {
+  const competition = await findCompetitionByRef(req.params.id, {
     include: competitionIncludes,
   });
   if (haltIfNotPublic(competition, res)) return;

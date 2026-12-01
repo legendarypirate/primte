@@ -1,5 +1,6 @@
 const { Server } = require('socket.io');
 const { Match } = require('./models');
+const { findCompetitionByRef } = require('./domain/competitions');
 const { getLeaderboardForMatch, getLeaderboardForCompetition } = require('./services/liveLeaderboard');
 
 let io = null;
@@ -13,10 +14,11 @@ function attachRealtime(httpServer) {
   io.on('connection', (socket) => {
     socket.on('join_competition', async (competitionId) => {
       if (!competitionId) return;
-      const room = `comp:${competitionId}`;
-      socket.join(room);
       try {
-        socket.emit('leaderboard', await getLeaderboardForCompetition(competitionId));
+        const competition = await findCompetitionByRef(competitionId);
+        const id = competition?.id || competitionId;
+        socket.join(`comp:${id}`);
+        socket.emit('leaderboard', await getLeaderboardForCompetition(id));
       } catch (err) {
         console.error('leaderboard join failed', err);
       }

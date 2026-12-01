@@ -1,4 +1,5 @@
 const { Op } = require('sequelize');
+const { findCompetitionByRef } = require('../domain/competitions');
 const {
   Match,
   Competitor,
@@ -197,10 +198,22 @@ function emptyScoreTotals() {
 }
 
 async function getLeaderboardForCompetition(competitionId) {
+  const competition = await findCompetitionByRef(competitionId);
+  if (!competition) {
+    return {
+      matchId: null,
+      competitionId: competitionId || null,
+      started: false,
+      results: [],
+      latest: [],
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  const id = competition.id;
   const [match, registrations] = await Promise.all([
-    Match.findOne({ where: { competitionId } }),
+    Match.findOne({ where: { competitionId: id } }),
     Registration.findAll({
-      where: { competitionId, status: { [Op.ne]: 'cancelled' } },
+      where: { competitionId: id, status: { [Op.ne]: 'cancelled' } },
       include: [Member, Division],
       order: [['createdAt', 'ASC']],
     }),
@@ -210,7 +223,7 @@ async function getLeaderboardForCompetition(competitionId) {
   let competitors = [];
   if (match) {
     [scored, competitors] = await Promise.all([
-      getLeaderboardForMatch(match.id, competitionId),
+      getLeaderboardForMatch(match.id, id),
       Competitor.findAll({
         where: { matchId: match.id },
         include: [{ model: MatchDivision }, { model: MatchCategory }, { model: Squad }],
@@ -299,7 +312,7 @@ async function getLeaderboardForCompetition(competitionId) {
 
   return {
     matchId: match?.id || null,
-    competitionId,
+    competitionId: id,
     started,
     results: results.map((row, index) => ({ ...row, rank: index + 1 })),
     latest: scored.latest || [],

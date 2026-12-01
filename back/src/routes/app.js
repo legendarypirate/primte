@@ -27,7 +27,7 @@ const { decorateCategories } = require('../services/productCategoryService');
 const { listPointHistory } = require('../services/pointLedger');
 const { parseGatePayload } = require('../domain/attendance');
 const { filterNoticesForTypeIds } = require('../domain/notices');
-const { publicCompetitionWhere, haltIfNotPublic, competitionLookupInclude } = require('../domain/competitions');
+const { publicCompetitionWhere, haltIfNotPublic, competitionLookupInclude, findCompetitionByRef } = require('../domain/competitions');
 const { chargeableFee } = require('../domain/fees');
 const {
   ensurePersonCategories,
@@ -241,14 +241,29 @@ router.get('/competitions', async (req, res) => {
 });
 
 router.get('/competitions/:id/leaderboard', async (req, res) => {
-  const competition = await Competition.findByPk(req.params.id);
-  if (haltIfNotPublic(competition, res)) return;
-  const { getLeaderboardForCompetition } = require('../services/liveLeaderboard');
-  res.json(await getLeaderboardForCompetition(req.params.id));
+  try {
+    const competition = await findCompetitionByRef(req.params.id);
+    if (!competition) {
+      return res.json({
+        matchId: null,
+        competitionId: req.params.id,
+        started: false,
+        results: [],
+        latest: [],
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    if (haltIfNotPublic(competition, res)) return;
+    const { getLeaderboardForCompetition } = require('../services/liveLeaderboard');
+    res.json(await getLeaderboardForCompetition(competition.id));
+  } catch (err) {
+    console.error('leaderboard failed', err);
+    res.status(500).json({ message: 'Leaderboard ачааллаж чадсангүй.' });
+  }
 });
 
 router.get('/competitions/:id', async (req, res) => {
-  const competition = await Competition.findByPk(req.params.id, {
+  const competition = await findCompetitionByRef(req.params.id, {
     include: competitionIncludes,
   });
   if (haltIfNotPublic(competition, res)) return;
@@ -258,7 +273,7 @@ router.get('/competitions/:id', async (req, res) => {
 });
 
 router.post('/competitions/:id/register', async (req, res) => {
-  const competition = await Competition.findByPk(req.params.id, {
+  const competition = await findCompetitionByRef(req.params.id, {
     include: competitionIncludes,
   });
   if (haltIfNotPublic(competition, res)) return;
@@ -382,7 +397,7 @@ router.post('/competitions/:id/register', async (req, res) => {
 });
 
 router.post('/competitions/:id/register/qpay/confirm', async (req, res) => {
-  const competition = await Competition.findByPk(req.params.id, {
+  const competition = await findCompetitionByRef(req.params.id, {
     include: competitionIncludes,
   });
   if (haltIfNotPublic(competition, res)) return;
@@ -512,7 +527,7 @@ router.post('/competitions/:id/register/pay', async (req, res) => {
   });
   if (!registration) return res.status(404).json({ message: 'Хүлээлгийн бүртгэл олдсонгүй.' });
 
-  const competition = await Competition.findByPk(req.params.id, {
+  const competition = await findCompetitionByRef(req.params.id, {
     include: competitionIncludes,
   });
   if (haltIfNotPublic(competition, res)) return;
