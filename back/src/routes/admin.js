@@ -197,6 +197,7 @@ function sanitizeSquads(squads, stages) {
         .map((n) => Number(n))
         .filter((n) => n > 0 && (!validNumbers.size || validNumbers.has(n))))]
         .sort((a, b) => a - b);
+      const capacity = Math.min(500, Math.max(1, Math.round(Number(row.capacity) || 0)));
       return {
         label: String(row.label || '').trim(),
         dayLabel: String(row.dayLabel || '').trim(),
@@ -206,6 +207,7 @@ function sanitizeSquads(squads, stages) {
         finalDayStart: String(row.finalDayStart || '').trim(),
         finalDayEnd: String(row.finalDayEnd || '').trim(),
         stageNumbers,
+        capacity: capacity || 8,
       };
     });
   const seenByLabel = new Map();
@@ -220,9 +222,15 @@ function sanitizeSquads(squads, stages) {
     seenByLabel.set(key, seen);
     return { ...row, stageNumbers };
   });
+  const capacityByLabel = new Map();
+  for (const row of uniqueStages) {
+    const key = row.label.toLowerCase();
+    if (!capacityByLabel.has(key)) capacityByLabel.set(key, row.capacity);
+  }
   const uniqueDates = [...new Set(uniqueStages.map((row) => row.date).filter(Boolean))].sort();
   return uniqueStages.map((row) => ({
     ...row,
+    capacity: capacityByLabel.get(row.label.toLowerCase()) || row.capacity,
     dayLabel: row.date ? `Day ${uniqueDates.indexOf(row.date) + 1}` : row.dayLabel,
   }));
 }

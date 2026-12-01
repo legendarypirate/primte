@@ -297,6 +297,14 @@ function defaultSquadWindow(index) {
   };
 }
 
+function squadCapacityOf(competition, row) {
+  const n = Number(row?.capacity);
+  if (Number.isFinite(n) && n > 0) return Math.min(500, Math.round(n));
+  const fallback = Number(competition?.squadCapacity);
+  if (Number.isFinite(fallback) && fallback > 0) return Math.round(fallback);
+  return 8;
+}
+
 function decorateCompetitionSquad(competition, row, index) {
   const stageNumbers = [...new Set((Array.isArray(row?.stageNumbers) ? row.stageNumbers : [])
     .map((n) => Number(n))
@@ -309,6 +317,7 @@ function decorateCompetitionSquad(competition, row, index) {
     timeStart = window.timeStart;
     timeEnd = window.timeEnd;
   }
+  const capacity = squadCapacityOf(competition, row);
   return {
     label: String(row?.label || '').trim() || `SQ${index + 1}`,
     dayLabel: String(row?.dayLabel || '').trim() || (date ? 'Day 1' : ''),
@@ -319,6 +328,10 @@ function decorateCompetitionSquad(competition, row, index) {
     finalDayEnd: String(row?.finalDayEnd || '').trim(),
     stageNumbers,
     stageNames: squadStageNames(competition, stageNumbers),
+    capacity,
+    registeredCount: 0,
+    remaining: capacity,
+    isFull: false,
   };
 }
 
@@ -345,6 +358,43 @@ function resolveSquadLabel(competition, squadLabel) {
   const match = labels.find((label) => label.toLowerCase() === wanted.toLowerCase());
   if (!match) return { error: { status: 400, message: 'Сонгосон скуад олдсонгүй.' } };
   return { squadLabel: match };
+}
+
+function withSquadOccupancy(squads, counts = {}) {
+  return (Array.isArray(squads) ? squads : []).map((row) => {
+    const registeredCount = Number(counts[String(row.label || '').trim().toLowerCase()]) || 0;
+    const capacity = Math.max(0, Number(row.capacity) || 0);
+    const remaining = capacity > 0 ? Math.max(0, capacity - registeredCount) : 0;
+    return {
+      ...row,
+      registeredCount,
+      remaining,
+      isFull: capacity > 0 && registeredCount >= capacity,
+    };
+  });
+}
+
+async function squadRegistrationCountMap(competitionId) {
+  const { Registration } = require('../models');
+  const { Op } = require('sequelize');
+  const rows = await Registration.findAll({
+    attributes: ['squadLabel'],
+    where: { competitionId, status: { [Op.ne]: 'cancelled' } },
+    raw: true,
+  });
+  const map = {};
+  for (const row of rows) {
+    const key = String(row.squadLabel || '').trim().toLowerCase();
+    if (!key) continue;
+    map[key] = (map[key] || 0) + 1;
+  }
+  return map;
+}
+
+function squadCapacityForLabel(competition, squadLabel) {
+  const wanted = String(squadLabel || '').trim().toLowerCase();
+  const match = effectiveCompetitionSquads(competition).find((row) => row.label.toLowerCase() === wanted);
+  return match ? match.capacity : 0;
 }
 
 function serializeRegistration(registration) {
@@ -603,6 +653,9 @@ module.exports = {
   competitionMatchTypeIds,
   effectiveCompetitionSquads,
   resolveSquadLabel,
+  withSquadOccupancy,
+  squadRegistrationCountMap,
+  squadCapacityForLabel,
   serializeRegistration,
   serializeTraining,
   serializeMember,

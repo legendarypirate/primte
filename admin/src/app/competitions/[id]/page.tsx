@@ -57,6 +57,7 @@ type SquadRow = {
   finalDayStart: string;
   finalDayEnd: string;
   stageNumbers: number[];
+  capacity: number;
 };
 type ScheduleRow = { day: string; stages: string; date: string; squads: string };
 type FactRow = { icon: string; title: string; body: string };
@@ -185,7 +186,7 @@ function withDayLabels(squads: SquadRow[]): SquadRow[] {
   }));
 }
 
-function parseSquads(raw: unknown): SquadRow[] {
+function parseSquads(raw: unknown, defaultCapacity = 8): SquadRow[] {
   if (!Array.isArray(raw)) return [];
   return withDayLabels(
     raw.map((row, index) => {
@@ -201,6 +202,7 @@ function parseSquads(raw: unknown): SquadRow[] {
         stageNumbers: Array.isArray(item.stageNumbers)
           ? item.stageNumbers.map(Number).filter((n) => n > 0)
           : [],
+        capacity: Math.max(1, Number(item.capacity) || defaultCapacity),
       };
     })
   );
@@ -285,6 +287,7 @@ function nextSquad(form: CompetitionForm): SquadRow {
     finalDayStart: "",
     finalDayEnd: "",
     stageNumbers: form.stages.map((stage) => stage.number),
+    capacity: 8,
   };
 }
 
@@ -302,6 +305,7 @@ function nextSquadSlot(form: CompetitionForm, label: string): SquadRow {
     finalDayStart: "",
     finalDayEnd: "",
     stageNumbers: form.stages.map((stage) => stage.number).filter((number) => !used.has(number)),
+    capacity: last?.capacity || 8,
   };
 }
 
@@ -430,7 +434,7 @@ export default function CompetitionDetailPage() {
       divisionCategories: parseDivisionCategories(c, loadedCategories),
       requirements: c.requirements || [],
       refundPolicy: c.refundPolicy || [],
-      squads: parseSquads(c.squads),
+      squads: parseSquads(c.squads, c.squadCapacity ?? 8),
       schedule: (c.schedule as ScheduleRow[])?.length ? (c.schedule as ScheduleRow[]) : [],
       facts: ((c.facts as FactRow[]) || []).map((f) => ({
         icon: f.icon || "group",
@@ -552,6 +556,14 @@ export default function CompetitionDetailPage() {
     setForm((current) => ({
       ...current,
       squads: withDayLabels([...current.squads, nextSquadSlot(current, label)]),
+    }));
+  }
+
+  function setSquadGroupCapacity(indexes: number[], capacity: number) {
+    const n = Math.max(1, Math.min(500, Math.round(Number(capacity) || 1)));
+    setForm((current) => ({
+      ...current,
+      squads: current.squads.map((row, i) => (indexes.includes(i) ? { ...row, capacity: n } : row)),
     }));
   }
 
@@ -1018,14 +1030,11 @@ export default function CompetitionDetailPage() {
               </Button>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1"><Label>Нэг скуад</Label><Input type="number" value={form.squadCapacity} onChange={(e) => setForm({ ...form, squadCapacity: Number(e.target.value) })} /></div>
-                <div className="space-y-1"><Label>Нэг ээлжинд</Label><Input type="number" value={form.squadsPerShift} onChange={(e) => setForm({ ...form, squadsPerShift: Number(e.target.value) })} /></div>
-              </div>
               {groupedSquadsByLabel(form.squads).map((group) => {
                 const assigned = new Set(group.indexes.flatMap((idx) => form.squads[idx]?.stageNumbers || []));
                 const totalStages = form.stages.length;
-                const squadLabel = form.squads[group.indexes[0]]?.label || group.label;
+                const first = form.squads[group.indexes[0]];
+                const squadLabel = first?.label || group.label;
                 return (
                   <div key={group.key} className="space-y-3 rounded-xl border p-4">
                     <div className="flex flex-wrap items-end gap-2">
@@ -1035,6 +1044,16 @@ export default function CompetitionDetailPage() {
                           placeholder="SQ1"
                           value={group.label}
                           onChange={(e) => renameSquadGroup(group.indexes, e.target.value)}
+                        />
+                      </div>
+                      <div className="w-28 space-y-1">
+                        <Label>Хүний тоо</Label>
+                        <Input
+                          type="number"
+                          min={1}
+                          max={500}
+                          value={first?.capacity ?? 8}
+                          onChange={(e) => setSquadGroupCapacity(group.indexes, Number(e.target.value))}
                         />
                       </div>
                       <p className="mb-2 flex-1 text-xs text-muted-foreground">

@@ -44,6 +44,9 @@ const {
   competitionMatchTypeIds,
   effectiveCompetitionSquads,
   resolveSquadLabel,
+  withSquadOccupancy,
+  squadRegistrationCountMap,
+  squadCapacityForLabel,
   serializeRegistration,
   serializeTraining,
   serializePresentMember,
@@ -70,7 +73,7 @@ async function loadCompetitionMatchTypes(competition) {
 }
 
 async function serializeCompetitionForMember(competition, req, memberId, extra = {}) {
-  const [divisions, matchTypes, joined, registration] = await Promise.all([
+  const [divisions, matchTypes, joined, registration, squadCounts] = await Promise.all([
     loadCompetitionDivisions(competition),
     extra.matchTypes ? Promise.resolve(extra.matchTypes) : loadCompetitionMatchTypes(competition),
     extra.joined ?? Registration.count({
@@ -82,6 +85,7 @@ async function serializeCompetitionForMember(competition, req, memberId, extra =
           include: [Division],
         })
       : null,
+    extra.squadCounts || squadRegistrationCountMap(competition.id),
   ]);
   const requiredPermission = matchPermissionForCompetition(competition);
   const catalog = extra.personCategories || await ensurePersonCategories();
@@ -99,7 +103,7 @@ async function serializeCompetitionForMember(competition, req, memberId, extra =
     canRegister: Boolean(registration) || memberHasPermission(req.member, requiredPermission),
     personCategories,
     eligibleCategories: eligible,
-    squads: effectiveCompetitionSquads(competition),
+    squads: withSquadOccupancy(effectiveCompetitionSquads(competition), squadCounts),
     divisions: divisions.map((d) => ({
       id: d.id,
       abbreviation: d.abbreviation,
@@ -120,6 +124,22 @@ function validatePersonCategoryChoice(competition, member, category, divisionId,
   } catch (error) {
     return error;
   }
+}
+
+async function assertSquadNotFull(competition, squadLabel, { excludeRegistrationId } = {}) {
+  const capacity = squadCapacityForLabel(competition, squadLabel);
+  if (!capacity) return null;
+  const where = {
+    competitionId: competition.id,
+    status: { [Op.ne]: 'cancelled' },
+    squadLabel: { [Op.iLike]: String(squadLabel || '').trim() },
+  };
+  if (excludeRegistrationId) where.id = { [Op.ne]: excludeRegistrationId };
+  const count = await Registration.count({ where });
+  if (count >= capacity) {
+    return { status: 400, message: `${squadLabel} скуад дүүрсэн.` };
+  }
+  return null;
 }
 
 function buildPaymentReference(competition, division, squadLabel, seq) {
@@ -277,6 +297,12 @@ router.post('/competitions/:id/register', async (req, res) => {
     include: [Division],
   });
   if (existing) {
+    const changingSquad = resolvedSquadLabel
+      && String(existing.squadLabel || '').trim().toLowerCase() !== resolvedSquadLabel.toLowerCase();
+    if (changingSquad) {
+      const full = await assertSquadNotFull(competition, resolvedSquadLabel, { excludeRegistrationId: existing.id });
+      if (full) return res.status(full.status).json({ message: full.message });
+    }
     const updates = {};
     if (category !== undefined) updates.category = category;
     if (resolvedSquadLabel) updates.squadLabel = resolvedSquadLabel;
@@ -292,6 +318,8 @@ router.post('/competitions/:id/register', async (req, res) => {
   if (joined >= competition.capacity) {
     return res.status(400).json({ message: 'Хүчин чадал дүүрсэн.' });
   }
+  const full = await assertSquadNotFull(competition, resolvedSquadLabel);
+  if (full) return res.status(full.status).json({ message: full.message });
 
   const payable = chargeableFee(competition, req.member, { category });
   const shouldPayNow = payNow !== false;
@@ -402,6 +430,8 @@ router.post('/competitions/:id/register/qpay/confirm', async (req, res) => {
     if (joined >= competition.capacity) {
       return res.status(400).json({ message: 'Хүчин чадал дүүрсэн.' });
     }
+    const full = await assertSquadNotFull(competition, resolvedSquadLabel);
+    if (full) return res.status(full.status).json({ message: full.message });
     const paymentReference = buildPaymentReference(competition, division, resolvedSquadLabel, joined + 1);
     const quotedFee = chargeableFee(competition, req.member, { category });
     registration = await Registration.create({
@@ -418,7 +448,14 @@ router.post('/competitions/:id/register/qpay/confirm', async (req, res) => {
   } else {
     const updates = {};
     if (category !== undefined) updates.category = category;
-    if (resolvedSquadLabel) updates.squadLabel = resolvedSquadLabel;
+    if (resolvedSquadLabel) {
+      const changingSquad = String(registration.squadLabel || '').trim().toLowerCase() !== resolvedSquadLabel.toLowerCase();
+      if (changingSquad) {
+        const full = await assertSquadNotFull(competition, resolvedSquadLabel, { excludeRegistrationId: registration.id });
+        if (full) return res.status(full.status).json({ message: full.message });
+      }
+      updates.squadLabel = resolvedSquadLabel;
+    }
     if (division?.id) updates.divisionId = division.id;
     if (registration.quotedFee == null) {
       updates.quotedFee = chargeableFee(competition, req.member, {
