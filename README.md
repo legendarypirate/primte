@@ -6,6 +6,7 @@ Backend and admin dashboard for the PRIME airsoft club app.
 
 - **API** — Node.js, Express, Sequelize, PostgreSQL (`back/`)
 - **Admin** — Next.js, shadcn/ui (`admin/`)
+- **Website** — public prime.mn site, Next.js App Router (`web/`)
 
 ## Setup
 
@@ -32,6 +33,16 @@ npm run dev
 Admin runs at http://localhost:3150
 
 Set `NEXT_PUBLIC_API_URL` in `admin/.env.local` if the API is not on `http://localhost:3151`.
+
+### 3. Website
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Website runs at http://localhost:3152 — see `web/README.md`.
 
 ## v2 Parent App API
 
