@@ -5,8 +5,9 @@ Backend and admin dashboard for the PRIME airsoft club app.
 ## Stack
 
 - **API** — Node.js, Express, Sequelize, PostgreSQL (`back/`)
-- **Admin** — Next.js, shadcn/ui (`admin/`)
-- **Website** — public prime.mn site, Next.js App Router (`web/`)
+- **Admin + public website** — Next.js (`admin/`)
+  - admin panel: `src/app/(admin)/` (shadcn/ui, Tailwind)
+  - public prime.mn site: `src/app/(site)/` (own root layout and CSS, no Tailwind)
 
 ## Setup
 
@@ -34,15 +35,19 @@ Admin runs at http://localhost:3150
 
 Set `NEXT_PUBLIC_API_URL` in `admin/.env.local` if the API is not on `http://localhost:3151`.
 
-### 3. Website
+### Public website
 
-```bash
-cd web
-npm install
-npm run dev
-```
+The website is part of the admin app (same server, port 3150):
 
-Website runs at http://localhost:3152 — see `web/README.md`.
+| URL | Page |
+| --- | --- |
+| `/` | Home |
+| `/about`, `/surgalt` (+ `/trial`, `/course1`, `/course2`, `/junior`), `/temtseen`, `/durem` (+ `/safety`, `/zevseg`, `/course-design`, `/levels`, `/dq`), `/gishuunchlel` | Site pages |
+| `/nevtrekh`, `/account` | Members' login / account (`/login` is the admin login) |
+
+- Code: `admin/src/app/(site)/`, `admin/src/components/web/`, `admin/src/lib/web/` (course data in `lib/web/courses.ts`)
+- Styles: `admin/src/app/(site)/site.css` — kept separate from the admin's Tailwind via multiple root layouts
+- Settings: `NEXT_PUBLIC_REGISTRATION_ENDPOINT`, `NEXT_PUBLIC_AUTH_ENDPOINT` in `admin/.env.local` (see `admin/.env.example`)
 
 ## v2 Parent App API
 
