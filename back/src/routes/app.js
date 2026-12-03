@@ -28,7 +28,8 @@ const { listPointHistory } = require('../services/pointLedger');
 const { parseClubQrPayload, assertWithinClub } = require('../domain/attendance');
 const { loadClubLocation } = require('../services/clubGate');
 const { filterNoticesForAudience } = require('../domain/notices');
-const { publicCompetitionWhere, notPastCompetitionWhere, haltIfNotPublic, competitionLookupInclude, findCompetitionByRef, resolveCompetitionStatus } = require('../domain/competitions');
+const { publicCompetitionWhere, notPastCompetitionWhere, haltIfNotPublic, competitionLookupInclude, findCompetitionByRef, resolveCompetitionStatus, isBeforeRegistrationClose } = require('../domain/competitions');
+const { clubDateKey, clubYearMonth, clubMonthRange } = require('../domain/club');
 const { chargeableFee } = require('../domain/fees');
 const {
   ensurePersonCategories,
@@ -316,6 +317,11 @@ router.post('/competitions/:id/register', async (req, res) => {
   if (existing) {
     const changingSquad = resolvedSquadLabel
       && String(existing.squadLabel || '').trim().toLowerCase() !== resolvedSquadLabel.toLowerCase();
+    const changingDivision = Boolean(division?.id) && String(existing.divisionId || '') !== String(division.id);
+    const changingCategory = category !== undefined && String(existing.category || '') !== String(category || '');
+    if ((changingSquad || changingDivision || changingCategory) && !isBeforeRegistrationClose(competition)) {
+      return res.status(400).json({ message: 'Бүртгэл хаагдсан тул ангилал/скуад өөрчлөх боломжгүй.' });
+    }
     if (changingSquad) {
       const full = await assertSquadNotFull(competition, resolvedSquadLabel, { excludeRegistrationId: existing.id });
       if (full) return res.status(full.status).json({ message: full.message });
@@ -326,6 +332,14 @@ router.post('/competitions/:id/register', async (req, res) => {
     if (division?.id) updates.divisionId = division.id;
     if (Object.keys(updates).length) await existing.update(updates);
     await existing.reload({ include: [Division] });
+    if (existing.status === 'confirmed' || existing.status === 'paid') {
+      try {
+        const { syncCompetitorFromRegistration } = require('../services/competitorService');
+        await syncCompetitorFromRegistration(existing.id);
+      } catch (err) {
+        console.error('Competitor sync after registration update failed', err);
+      }
+    }
     return res.json({ ok: true, already: true, registration: serializeRegistration(existing) });
   }
 
@@ -574,6 +588,67 @@ router.post('/competitions/:id/register/pay', async (req, res) => {
   });
 });
 
+router.post('/competitions/:id/withdraw', async (req, res) => {
+  const competition = await findCompetitionByRef(req.params.id, {
+    include: competitionIncludes,
+  });
+  if (haltIfNotPublic(competition, res)) return;
+  if (!isBeforeRegistrationClose(competition)) {
+    return res.status(400).json({ message: 'Бүртгэл хаагдсан тул цуцлах боломжгүй.' });
+  }
+
+  const registration = await Registration.findOne({
+    where: {
+      memberId: req.member.id,
+      competitionId: competition.id,
+      status: { [Op.ne]: 'cancelled' },
+    },
+  });
+  if (!registration) {
+    return res.status(404).json({ message: 'Бүртгэл олдсонгүй.' });
+  }
+
+  const refund = Math.max(0, Math.round(Number(registration.feePaid) || 0));
+  const wasConfirmed = registration.status === 'confirmed' || registration.status === 'paid';
+
+  const { removeCompetitorByRegistrationId } = require('../services/competitorService');
+  let matchId = null;
+  await sequelize.transaction(async (t) => {
+    matchId = await removeCompetitorByRegistrationId(registration.id, { transaction: t });
+    if (refund > 0) {
+      await req.member.increment('walletBalance', { by: refund, transaction: t });
+      await Transaction.create(
+        {
+          memberId: req.member.id,
+          title: `${competition.title} буцаалт`,
+          amount: refund,
+          kind: 'fee',
+        },
+        { transaction: t },
+      );
+    }
+    if (wasConfirmed && Number(req.member.competitionCount) > 0) {
+      await req.member.decrement('competitionCount', { by: 1, transaction: t });
+    }
+    await registration.update({ status: 'cancelled', feePaid: 0 }, { transaction: t });
+  });
+  if (matchId) {
+    try {
+      const { recalculateWholeMatch } = require('../services/resultService');
+      await recalculateWholeMatch(matchId);
+    } catch (err) {
+      console.error('Match recalc after withdraw failed', err);
+    }
+  }
+
+  await req.member.reload();
+  res.json({
+    ok: true,
+    refunded: refund,
+    member: serializeMember(req.member, req),
+  });
+});
+
 router.get('/wallet', async (req, res) => {
   const transactions = await Transaction.findAll({
     where: { memberId: req.member.id },
@@ -735,12 +810,12 @@ router.get('/qr', async (req, res) => {
 });
 
 router.get('/attendance', async (req, res) => {
-  const year = Number(req.query.year) || new Date().getFullYear();
-  const month = Number(req.query.month) || new Date().getMonth() + 1;
-  const start = new Date(year, month - 1, 1);
-  const end = new Date(year, month, 0, 23, 59, 59);
+  const nowParts = clubYearMonth();
+  const year = Number(req.query.year) || nowParts.year;
+  const month = Number(req.query.month) || nowParts.month;
+  const { start, end } = clubMonthRange(year, month);
   const records = await Attendance.findAll({
-    where: { memberId: req.member.id, createdAt: { [Op.between]: [start, end] } },
+    where: { memberId: req.member.id, createdAt: { [Op.gte]: start, [Op.lt]: end } },
     order: [['createdAt', 'DESC']],
   });
   const attended = records.length;
@@ -752,7 +827,7 @@ router.get('/attendance', async (req, res) => {
     goal,
     percent: Math.min(100, Math.round((attended / goal) * 100)),
     calendarDays: records.map((row) => ({
-      day: new Date(row.createdAt).getDate(),
+      day: Number(clubDateKey(row.createdAt).slice(8, 10)),
       kind: row.kind,
     })),
     logs: records.map(serializeAttendance),

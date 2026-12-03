@@ -162,6 +162,38 @@ async function ensureCompetitorFromRegistration(registrationId, options = {}) {
   });
 }
 
+async function syncCompetitorFromRegistration(registrationId, options = {}) {
+  const { Competition } = require('../models');
+  const registration = await Registration.findByPk(registrationId, {
+    include: [Member, Division, Competition],
+  });
+  if (!registration) return null;
+  if (!['paid', 'confirmed'].includes(registration.status)) return null;
+
+  const existing = await Competitor.findOne({ where: { registrationId } });
+  if (!existing) return ensureCompetitorFromRegistration(registrationId, options);
+
+  const competition = registration.Competition;
+  if (!competition) return existing;
+
+  return sequelize.transaction(async (t) => {
+    const match = await ensureMatchForCompetition(competition, t);
+    const squad = await findOrCreateSquad(match.id, registration.squadLabel, t);
+    const matchDivision = await findOrCreateMatchDivision(match.id, registration.Division, t);
+    const matchCategory = await findOrCreateMatchCategory(match.id, registration.category, t);
+    await existing.update(
+      {
+        divisionId: registration.divisionId,
+        matchDivisionId: matchDivision?.id || null,
+        categoryId: matchCategory?.id || null,
+        squadId: squad.id,
+      },
+      { transaction: t },
+    );
+    return existing;
+  });
+}
+
 async function getSquadCompetitors(squadId) {
   return Competitor.findAll({
     where: { squadId, status: 'ACTIVE' },
@@ -226,6 +258,7 @@ async function removeCompetitorsByMemberId(memberId, { transaction } = {}) {
 
 module.exports = {
   ensureCompetitorFromRegistration,
+  syncCompetitorFromRegistration,
   ensureMatchForCompetition,
   getSquadCompetitors,
   getSquadQueue,

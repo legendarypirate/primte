@@ -6,6 +6,8 @@ const {
   clubTime,
   clubWeekday,
   clubDateKey,
+  clubMonthRange,
+  clubYearMonth,
   parseClubDateTime,
   clubDateTimeInput,
   shiftClubDate,
@@ -98,6 +100,12 @@ test('mergeClubStatus uses live attendance, weekly hours, and date overrides', (
 
 test('clubTime formats hours in Ulaanbaatar', () => {
   assert.equal(clubTime(new Date('2026-10-28T02:30:00.000Z')), '10:30');
+});
+
+test('clubMonthRange is Ulaanbaatar midnight, not UTC', () => {
+  const { start, end } = clubMonthRange(2026, 12);
+  assert.equal(start.toISOString(), '2026-11-30T16:00:00.000Z');
+  assert.equal(end.toISOString(), '2026-12-31T16:00:00.000Z');
 });
 
 test('naive datetime-local is Ulaanbaatar, not UTC', () => {

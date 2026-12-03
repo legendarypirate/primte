@@ -22,6 +22,7 @@ const { requireParent } = require('../middleware/auth');
 const { loadClubStatus } = require('../services/clubStatus');
 const { filterNoticesForAudience } = require('../domain/notices');
 const { publicCompetitionWhere, notPastCompetitionWhere, haltIfNotPublic, competitionLookupInclude, findCompetitionByRef } = require('../domain/competitions');
+const { clubDateKey, clubYearMonth, clubMonthRange } = require('../domain/club');
 const competitionIncludes = competitionLookupInclude({ MatchType, CompetitionLevel });
 const { listPointHistory } = require('../services/pointLedger');
 const { matchPermissionForCompetition } = require('../rbac/catalog');
@@ -195,9 +196,8 @@ router.get('/children/:id', async (req, res) => {
     limit: 5,
   });
 
-  const monthStart = new Date();
-  monthStart.setDate(1);
-  monthStart.setHours(0, 0, 0, 0);
+  const thisMonth = clubYearMonth();
+  const { start: monthStart } = clubMonthRange(thisMonth.year, thisMonth.month);
   const monthAttendance = await Attendance.count({
     where: { memberId: child.id, createdAt: { [Op.gte]: monthStart } },
   });
@@ -233,13 +233,13 @@ router.get('/children/:id/attendance', async (req, res) => {
   const child = await getChildForParent(req.parent.id, req.params.id);
   if (!child) return res.status(404).json({ message: 'Хүүхэд олдсонгүй.' });
 
-  const year = Number(req.query.year) || new Date().getFullYear();
-  const month = Number(req.query.month) || new Date().getMonth() + 1;
-  const start = new Date(year, month - 1, 1);
-  const end = new Date(year, month, 0, 23, 59, 59);
+  const nowParts = clubYearMonth();
+  const year = Number(req.query.year) || nowParts.year;
+  const month = Number(req.query.month) || nowParts.month;
+  const { start, end } = clubMonthRange(year, month);
 
   const records = await Attendance.findAll({
-    where: { memberId: child.id, createdAt: { [Op.between]: [start, end] } },
+    where: { memberId: child.id, createdAt: { [Op.gte]: start, [Op.lt]: end } },
     order: [['createdAt', 'DESC']],
   });
 
@@ -254,7 +254,7 @@ router.get('/children/:id/attendance', async (req, res) => {
     goal,
     percent: calcAttendancePercent(attended, goal),
     calendarDays: records.map((r) => ({
-      day: new Date(r.createdAt).getDate(),
+      day: Number(clubDateKey(r.createdAt).slice(8, 10)),
       kind: r.kind,
     })),
     logs: records.map((r) => serializeAttendance(r)),

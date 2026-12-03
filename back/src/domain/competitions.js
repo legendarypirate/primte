@@ -59,6 +59,13 @@ function resolveCompetitionStatus(competition = {}, now = new Date()) {
   return 'open';
 }
 
+function isBeforeRegistrationClose(competition = {}, now = new Date()) {
+  if (resolveCompetitionStatus(competition, now) === 'past') return false;
+  const closeAt = parseClubDateTime(competition.registrationCloseAt);
+  if (closeAt && now >= closeAt) return false;
+  return true;
+}
+
 function notPastCompetitionWhere(now = new Date()) {
   const today = clubDateKey(now);
   return {
@@ -143,5 +150,6 @@ module.exports = {
   matchCompetitionLevel,
   ensureCompetitionLevels,
   resolveCompetitionStatus,
+  isBeforeRegistrationClose,
   DEFAULT_COMPETITION_LEVELS,
 };

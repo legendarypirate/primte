@@ -157,8 +157,23 @@ function clubTime(value, timeZone = CLUB_TIME_ZONE) {
     timeZone,
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
+    hourCycle: 'h23',
   }).format(new Date(value));
+}
+
+function clubYearMonth(now = new Date(), timeZone = CLUB_TIME_ZONE) {
+  const key = clubDateKey(now, timeZone);
+  return { year: Number(key.slice(0, 4)), month: Number(key.slice(5, 7)) };
+}
+
+function clubMonthRange(year, month) {
+  const y = Number(year);
+  const m = Math.max(1, Math.min(12, Number(month) || 1));
+  const start = new Date(`${y}-${pad2(m)}-01T00:00:00+08:00`);
+  const next = m === 12
+    ? new Date(`${y + 1}-01-01T00:00:00+08:00`)
+    : new Date(`${y}-${pad2(m + 1)}-01T00:00:00+08:00`);
+  return { start, end: next };
 }
 
 function pad2(n) {
@@ -242,6 +257,8 @@ module.exports = {
   serializeUpcomingHours,
   mergeClubStatus,
   clubTime,
+  clubYearMonth,
+  clubMonthRange,
   parseClubDateTime,
   clubDateTimeInput,
   clubDateTimeLabel,

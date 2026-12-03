@@ -17,15 +17,14 @@ function formatDate(value) {
   if (!value) return '';
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}.${m}.${day}`;
+  return clubDateKey(d).replace(/-/g, '.');
 }
 
 function formatTime(value) {
+  if (!value) return '';
   const d = new Date(value);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (Number.isNaN(d.getTime())) return '';
+  return clubTime(d);
 }
 
 function discountPercentFor(originalPrice, price) {
@@ -463,7 +462,7 @@ function serializeChildSummary(member, req, extra = {}) {
 function serializeAttendance(record) {
   const start = new Date(record.createdAt);
   const end = record.checkOutAt ? new Date(record.checkOutAt) : null;
-  const isToday = start.toDateString() === new Date().toDateString();
+  const isToday = clubDateKey(start) === clubDateKey(new Date());
   return {
     id: record.id,
     title: isToday ? 'Өнөөдөр' : formatDate(start),
