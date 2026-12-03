@@ -188,6 +188,7 @@ export function DataTable({
   onSearchChange,
   searchPlaceholder = "Хайлт хийх",
   filters,
+  inlineFilters = false,
   extra,
   unit = "мэдээлэл",
   total,
@@ -205,6 +206,7 @@ export function DataTable({
   onSearchChange?: (value: string) => void;
   searchPlaceholder?: string;
   filters?: ReactNode;
+  inlineFilters?: boolean;
   extra?: ReactNode;
   unit?: string;
   total: number;
@@ -224,7 +226,12 @@ export function DataTable({
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       {onSearchChange || filters ? (
         <div className="flex w-full flex-col gap-3 rounded-lg border bg-muted/30 p-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className={cn(
+            "flex gap-2",
+            inlineFilters
+              ? "flex-wrap items-center"
+              : "flex-col sm:flex-row sm:items-center sm:justify-between"
+          )}>
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <ListFilter className="size-4 shrink-0 text-muted-foreground" />
               {onSearchChange ? (
@@ -240,6 +247,9 @@ export function DataTable({
               ) : (
                 <span className="text-sm font-medium text-muted-foreground">{searchPlaceholder}</span>
               )}
+              {inlineFilters && filters ? (
+                <div className="flex shrink-0 items-center gap-2">{filters}</div>
+              ) : null}
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <Button
@@ -259,7 +269,7 @@ export function DataTable({
               ) : null}
             </div>
           </div>
-          {filters ? <div className="flex flex-wrap items-end gap-2">{filters}</div> : null}
+          {!inlineFilters && filters ? <div className="flex flex-wrap items-end gap-2">{filters}</div> : null}
         </div>
       ) : null}
       {extra}

@@ -2,19 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Bell, LogOut, QrCode } from "lucide-react";
+import { Bell, LogOut } from "lucide-react";
 import Link from "next/link";
 import { Shell } from "@/components/shell";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { can } from "@/lib/auth";
-import { DataTable, FilterField, TableEmpty, matchesQuery, useClientTable } from "@/components/data-table";
+import { DataTable, TableEmpty, matchesQuery, useClientTable } from "@/components/data-table";
 import { DatePicker } from "@/components/date-picker";
 import { FieldSelect } from "@/components/field-select";
-import { FormDrawer } from "@/components/form-drawer";
 
 type Row = {
   id: string;
@@ -96,9 +93,6 @@ function SelectCheckbox({
 export default function AttendancePage() {
   const [items, setItems] = useState<Row[]>([]);
   const [query, setQuery] = useState("");
-  const [scanValue, setScanValue] = useState("");
-  const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [checkingOutId, setCheckingOutId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
@@ -183,11 +177,6 @@ export default function AttendancePage() {
     }
   }
 
-  function close() {
-    setOpen(false);
-    setScanValue("");
-  }
-
   async function markLeft(row: Row) {
     if (checkingOutId) return;
     setCheckingOutId(row.id);
@@ -204,24 +193,6 @@ export default function AttendancePage() {
     }
   }
 
-  async function scan() {
-    if (!scanValue.trim()) return toast.error("QR код оруулна уу.");
-    setSaving(true);
-    try {
-      const data = await api<{ member: { name: string }; message: string }>("/api/admin/attendance/scan", {
-        method: "POST",
-        body: JSON.stringify({ payload: scanValue }),
-      });
-      toast.success(data.message || `${data.member.name} ирц бүртгэгдлээ`);
-      close();
-      await loadRows();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Алдаа");
-    } finally {
-      setSaving(false);
-    }
-  }
-
   return (
     <Shell>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -232,17 +203,14 @@ export default function AttendancePage() {
             Байршлыг <Link href="/settings" className="text-primary underline">Тохиргоо</Link> дээр оруулна.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canMarkLeft ? (
-            <Button onClick={sendLeaveReminder} disabled={sending || selectedIds.length === 0}>
-              <Bell className="size-4" />
-              {sending ? "Илгээж байна..." : `Мэдэгдэл илгээх${selectedIds.length ? ` (${selectedIds.length})` : ""}`}
-            </Button>
-          ) : null}
-          <Button onClick={() => setOpen(true)} variant="outline">
-            <QrCode className="size-4" /> Гишүүний QR
+        {canMarkLeft ? (
+          <Button onClick={sendLeaveReminder} disabled={sending || selectedIds.length === 0}>
+            <Bell className="size-4" />
+            {sending
+              ? "Илгээж байна..."
+              : `Явсан товч даруулах мэдэгдэл илгээх${selectedIds.length ? ` (${selectedIds.length})` : ""}`}
           </Button>
-        </div>
+        ) : null}
       </div>
 
       <DataTable
@@ -256,6 +224,7 @@ export default function AttendancePage() {
         onPageChange={table.setPage}
         pageSize={table.pageSize}
         onPageSizeChange={table.setPageSize}
+        inlineFilters
         hasActiveFilters={hasFilters}
         onClear={() => {
           setQuery("");
@@ -264,15 +233,11 @@ export default function AttendancePage() {
         }}
         filters={
           <>
-            <FilterField label="Төлөв" className="w-56">
-              <FieldSelect value={presentOnly ? "present" : ""} onChange={(value) => setPresentOnly(value === "present")}>
-                <option value="">Бүгд</option>
-                <option value="present">Яг одоо клубт байгаа</option>
-              </FieldSelect>
-            </FilterField>
-            <FilterField label="Огноо" className="w-44">
-              <DatePicker value={date} onChange={setDate} placeholder="Бүх өдөр" />
-            </FilterField>
+            <FieldSelect className="w-56" value={presentOnly ? "present" : ""} onChange={(value) => setPresentOnly(value === "present")}>
+              <option value="">Бүгд</option>
+              <option value="present">Яг одоо клубт байгаа</option>
+            </FieldSelect>
+            <DatePicker className="w-44" value={date} onChange={setDate} placeholder="Бүх өдөр" />
           </>
         }
       >
@@ -339,30 +304,6 @@ export default function AttendancePage() {
           </TableBody>
         </Table>
       </DataTable>
-
-      <FormDrawer
-        open={open}
-        onOpenChange={(next) => { if (!next) close(); else setOpen(true); }}
-        title="Гишүүний QR уншуулах"
-        description="Аппгүй үед гишүүний QR-ийг энд уншуулж ирсэн/явсныг ээлжлэн бүртгэнэ."
-        footer={
-          <>
-            <Button variant="outline" onClick={close}>Болих</Button>
-            <Button onClick={scan} disabled={saving}>{saving ? "Бүртгэж байна..." : "Бүртгэх"}</Button>
-          </>
-        }
-      >
-        <div className="space-y-1">
-          <Label>QR код</Label>
-          <Input
-            autoFocus
-            placeholder="PRIME|PRIME-000125|timestamp"
-            value={scanValue}
-            onChange={(e) => setScanValue(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && scan()}
-          />
-        </div>
-      </FormDrawer>
     </Shell>
   );
 }
