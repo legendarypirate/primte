@@ -31,6 +31,7 @@ const {
 } = require("../services/branding");
 const { notifyClubStatus } = require("../services/clubNotify");
 const { notifyPublishedNotice } = require("../services/noticeNotify");
+const { broadcastToMembers } = require("../services/pushBroadcast");
 const {
   startOfClubDay,
   clubDateKey,
@@ -43,6 +44,7 @@ const {
   openSession,
   serializeSession,
   checkOutAllPresent,
+  checkOut,
 } = require("../services/attendanceService");
 const {
   loadClubLocation,
@@ -1804,6 +1806,72 @@ router.get(
         return { ...json, hours, present: !json.checkOutAt };
       }),
     });
+  },
+);
+
+router.post(
+  "/attendance/remind-leave",
+  requirePermission("attendance.scan"),
+  async (req, res) => {
+    const ids = [...new Set((req.body?.attendanceIds || []).filter(Boolean))];
+    if (!ids.length) return res.status(400).json({ message: "Гишүүн сонгоно уу." });
+    const rows = await Attendance.findAll({
+      where: { id: { [Op.in]: ids }, checkOutAt: null },
+      include: [{ model: Member, attributes: ["id"] }],
+    });
+    const memberIds = [
+      ...new Set(
+        rows
+          .map((row) => row.Member?.id || row.memberId)
+          .filter(Boolean),
+      ),
+    ];
+    if (!memberIds.length) {
+      return res
+        .status(400)
+        .json({ message: "Ирсэн (явсан дараагүй) гишүүн олдсонгүй." });
+    }
+    const result = await broadcastToMembers(memberIds, {
+      title: "PRIME",
+      body: "Та явсан товчоо дарна уу",
+      data: { type: "attendance", action: "leave" },
+      includeParents: false,
+    });
+    res.json({
+      sent: memberIds.length,
+      tokenCount: result.tokenCount,
+      successCount: result.successCount,
+      skipped: result.skipped,
+    });
+  },
+);
+
+router.post(
+  "/attendance/:id/check-out",
+  requirePermission("attendance.scan"),
+  async (req, res) => {
+    const row = await Attendance.findByPk(req.params.id, { include: [Member] });
+    if (!row) return res.status(404).json({ message: "Ирц олдсонгүй." });
+    if (row.checkOutAt) {
+      return res.status(409).json({ message: "Энэ ирц аль хэдийн явсан бүртгэлтэй." });
+    }
+    const member = row.Member;
+    if (!member) return res.status(404).json({ message: "Гишүүн олдсонгүй." });
+    try {
+      const result = await checkOut(member);
+      await member.reload();
+      res.json({
+        action: result.action,
+        message: result.message,
+        hours: result.hours,
+        xpAwarded: result.xpAwarded,
+        attendance: serializeSession(result.attendance),
+        member: serializeMember(member, req),
+        club: await loadClubStatus(),
+      });
+    } catch (e) {
+      res.status(e.statusCode || 400).json({ message: e.message });
+    }
   },
 );
 
