@@ -16,6 +16,7 @@ import { DataTable, FilterField, StatusBadge, TableEmpty, matchesQuery, useClien
 import { FieldSelect } from "@/components/field-select";
 import { FormDrawer } from "@/components/form-drawer";
 import { DatePicker } from "@/components/date-picker";
+import { cn } from "@/lib/utils";
 
 type MatchType = { id: string; name: string };
 
@@ -44,16 +45,74 @@ type Competition = {
 const empty = { title: "", eventDate: "", location: "", capacity: 50, fee: 250000, competitionLevelId: "" };
 
 function competitionHasMatchType(c: Competition, matchTypeId: string) {
-  if (!matchTypeId) return true;
   if (c.matchTypeIds?.includes(matchTypeId)) return true;
   if (c.matchTypeId === matchTypeId) return true;
   return Boolean(c.matchTypes?.some((type) => type.id === matchTypeId));
+}
+
+function competitionHasAnyMatchType(c: Competition, ids: string[]) {
+  if (!ids.length) return true;
+  return ids.some((id) => competitionHasMatchType(c, id));
+}
+
+function competitionHasAnyLevel(c: Competition, ids: string[]) {
+  if (!ids.length) return true;
+  return ids.some((id) => c.competitionLevelId === id || c.competitionLevel?.id === id || c.level === id);
 }
 
 function competitionTypeLabel(c: Competition) {
   const names = (c.matchTypes || []).map((type) => type.name).filter(Boolean);
   if (names.length) return names.join(" · ");
   return c.subtitle || "";
+}
+
+function toggleId(ids: string[], id: string, wasAll: boolean) {
+  if (ids.includes(id)) return ids.filter((value) => value !== id);
+  return wasAll ? [id] : [...ids, id];
+}
+
+function CheckFilters({
+  options,
+  value,
+  onChange,
+}: {
+  options: { id: string; name: string }[];
+  value: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  const all = value.length === 0;
+  return (
+    <div className="flex flex-wrap gap-2">
+      <label
+        className={cn(
+          "flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm",
+          all ? "border-primary bg-primary/10 text-primary" : "border-border"
+        )}
+      >
+        <input type="checkbox" checked={all} onChange={() => onChange([])} />
+        Бүгд
+      </label>
+      {options.map((option) => {
+        const checked = value.includes(option.id);
+        return (
+          <label
+            key={option.id}
+            className={cn(
+              "flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm",
+              checked ? "border-primary bg-primary/10 text-primary" : "border-border"
+            )}
+          >
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={() => onChange(toggleId(value, option.id, all))}
+            />
+            {option.name}
+          </label>
+        );
+      })}
+    </div>
+  );
 }
 
 export default function CompetitionsPage() {
@@ -63,8 +122,8 @@ export default function CompetitionsPage() {
   const [matchTypes, setMatchTypes] = useState<MatchType[]>([]);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
-  const [matchTypeId, setMatchTypeId] = useState("");
-  const [levelId, setLevelId] = useState("");
+  const [matchTypeIds, setMatchTypeIds] = useState<string[]>([]);
+  const [levelIds, setLevelIds] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(empty);
   const [saving, setSaving] = useState(false);
@@ -106,8 +165,12 @@ export default function CompetitionsPage() {
   }, [items, levels]);
 
   useEffect(() => {
-    if (levelId && !usedLevels.some((level) => level.id === levelId)) setLevelId("");
-  }, [levelId, usedLevels]);
+    const valid = new Set(usedLevels.map((level) => level.id));
+    setLevelIds((current) => {
+      const next = current.filter((id) => valid.has(id));
+      return next.length === current.length ? current : next;
+    });
+  }, [usedLevels]);
 
   const filtered = useMemo(
     () =>
@@ -117,23 +180,18 @@ export default function CompetitionsPage() {
             status === "draft" ? c.published === false
             : status === "published" ? c.published !== false
             : !status || c.status === status;
-          const levelMatch =
-            !levelId
-            || c.competitionLevelId === levelId
-            || c.competitionLevel?.id === levelId
-            || c.level === levelId;
           return (
             visibility
-            && competitionHasMatchType(c, matchTypeId)
-            && levelMatch
+            && competitionHasAnyMatchType(c, matchTypeIds)
+            && competitionHasAnyLevel(c, levelIds)
             && matchesQuery(query, [c.title, c.subtitle, competitionTypeLabel(c), c.level, c.location, c.status, c.eventDate])
           );
         }
       ),
-    [items, query, status, matchTypeId, levelId]
+    [items, query, status, matchTypeIds, levelIds]
   );
-  const table = useClientTable(filtered, { resetKey: `${query}|${status}|${matchTypeId}|${levelId}` });
-  const hasFilters = Boolean(status || matchTypeId || levelId || query.trim());
+  const table = useClientTable(filtered, { resetKey: `${query}|${status}|${matchTypeIds.join(",")}|${levelIds.join(",")}` });
+  const hasFilters = Boolean(status || matchTypeIds.length || levelIds.length || query.trim());
 
   function close() {
     setOpen(false);
@@ -180,8 +238,8 @@ export default function CompetitionsPage() {
         hasActiveFilters={hasFilters}
         onClear={() => {
           setStatus("");
-          setMatchTypeId("");
-          setLevelId("");
+          setMatchTypeIds([]);
+          setLevelIds([]);
           setQuery("");
         }}
         filters={
@@ -197,23 +255,13 @@ export default function CompetitionsPage() {
               </FieldSelect>
             </FilterField>
             {matchTypes.length > 0 && (
-              <FilterField label="Төрөл" className="w-44">
-                <FieldSelect value={matchTypeId} onChange={setMatchTypeId}>
-                  <option value="">Бүх төрөл</option>
-                  {matchTypes.map((type) => (
-                    <option key={type.id} value={type.id}>{type.name}</option>
-                  ))}
-                </FieldSelect>
+              <FilterField label="Төрөл" className="w-full min-w-full">
+                <CheckFilters options={matchTypes} value={matchTypeIds} onChange={setMatchTypeIds} />
               </FilterField>
             )}
             {usedLevels.length > 0 && (
-              <FilterField label="Түвшин" className="w-36">
-                <FieldSelect value={levelId} onChange={setLevelId}>
-                  <option value="">Бүх түвшин</option>
-                  {usedLevels.map((level) => (
-                    <option key={level.id} value={level.id}>{level.name}</option>
-                  ))}
-                </FieldSelect>
+              <FilterField label="Түвшин" className="w-full min-w-full">
+                <CheckFilters options={usedLevels} value={levelIds} onChange={setLevelIds} />
               </FilterField>
             )}
           </>
