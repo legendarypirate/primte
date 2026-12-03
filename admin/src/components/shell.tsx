@@ -63,7 +63,7 @@ const navGroups: NavGroup[] = [
     items: [
       { href: "/competitions", label: "Тэмцээн", icon: Trophy, permission: "competitions.view" },
       { href: "/levels", label: "Түвшин", icon: Medal, permission: "competition_levels.manage", fallback: "competitions.manage" },
-      { href: "/attendance", label: "Ирц / QR", icon: QrCode, permission: "attendance.view" },
+      { href: "/attendance", label: "Ирц", icon: QrCode, permission: "attendance.view" },
       { href: "/trainings", label: "Сургалт", icon: GraduationCap, permission: "trainings.view" },
       { href: "/match-types", label: "Төрөл, ангилал", icon: Swords, permission: "match_types.manage", fallback: "divisions.manage" },
     ],

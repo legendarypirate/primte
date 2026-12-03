@@ -2,8 +2,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   attendanceHours,
-  makeClubQrPayload,
   parseClubQrPayload,
+  CLUB_QR_PAYLOAD,
   haversineMeters,
   normalizeClubLocation,
   assertWithinClub,
@@ -17,13 +17,11 @@ test('full hours between check-in and check-out become XP hours', () => {
   assert.equal(attendanceHours('2026-10-28T12:00:00Z', '2026-10-28T11:00:00Z'), 0);
 });
 
-test('club QR payload verifies and does not expire', () => {
-  const token = 'club-token-abc';
-  const payload = makeClubQrPayload(token);
-  assert.equal(parseClubQrPayload(payload), token);
+test('static club QR payload verifies', () => {
+  assert.equal(parseClubQrPayload(CLUB_QR_PAYLOAD), 'CLUB');
   assert.equal(parseClubQrPayload('PRIME|4007|1'), null);
-  assert.equal(parseClubQrPayload(payload.replace('|CLUB|', '|IN|')), null);
-  assert.equal(parseClubQrPayload(`${payload}x`), null);
+  assert.equal(parseClubQrPayload('PRIME-GATE|IN'), null);
+  assert.equal(parseClubQrPayload(`${CLUB_QR_PAYLOAD}x`), null);
 });
 
 test('club geofence accepts nearby points and rejects far ones', () => {

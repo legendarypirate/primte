@@ -26,7 +26,7 @@ const { loadBranding } = require('../services/branding');
 const { decorateCategories } = require('../services/productCategoryService');
 const { listPointHistory } = require('../services/pointLedger');
 const { parseClubQrPayload, assertWithinClub } = require('../domain/attendance');
-const { loadClubLocation, loadClubQr, isCurrentClubQr } = require('../services/clubGate');
+const { loadClubLocation } = require('../services/clubGate');
 const { filterNoticesForTypeIds } = require('../domain/notices');
 const { publicCompetitionWhere, haltIfNotPublic, competitionLookupInclude, findCompetitionByRef } = require('../domain/competitions');
 const { chargeableFee } = require('../domain/fees');
@@ -783,10 +783,7 @@ router.post('/attendance/scan', async (req, res) => {
     return res.status(400).json({ message: 'Клубын ирцийн QR буруу байна. Хэвлэсэн кодыг уншуулна уу.' });
   }
   try {
-    const [qr, location] = await Promise.all([loadClubQr(), loadClubLocation()]);
-    if (!isCurrentClubQr(req.body?.payload, qr.token)) {
-      return res.status(400).json({ message: 'Клубын ирцийн QR буруу байна. Хэвлэсэн кодыг уншуулна уу.' });
-    }
+    const location = await loadClubLocation();
     assertWithinClub(req.body?.latitude, req.body?.longitude, location);
     const result = await checkIn(req.member);
     await req.member.reload();

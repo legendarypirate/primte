@@ -1,6 +1,5 @@
-const crypto = require('crypto');
-
 const GATE_PREFIX = 'PRIME-GATE';
+const CLUB_QR_PAYLOAD = `${GATE_PREFIX}|CLUB`;
 const DEFAULT_CLUB_CENTER = { latitude: 47.9189, longitude: 106.917 };
 const DEFAULT_RADIUS_METERS = 100;
 
@@ -11,29 +10,9 @@ function attendanceHours(checkIn, checkOut) {
   return Math.floor((end - start) / (60 * 60 * 1000));
 }
 
-function gateSecret() {
-  return process.env.JWT_SECRET || 'prime-club-jwt-secret-change-me';
-}
-
-function signClubToken(token) {
-  return crypto.createHmac('sha256', gateSecret()).update(`${GATE_PREFIX}|CLUB|${token}`).digest('hex').slice(0, 20);
-}
-
-function newClubQrToken() {
-  return crypto.randomBytes(16).toString('hex');
-}
-
-function makeClubQrPayload(token) {
-  return `${GATE_PREFIX}|CLUB|${token}|${signClubToken(token)}`;
-}
-
 function parseClubQrPayload(payload) {
-  const parts = String(payload || '').trim().split('|');
-  if (parts.length !== 4 || parts[0] !== GATE_PREFIX || parts[1] !== 'CLUB') return null;
-  const token = parts[2];
-  const sig = parts[3];
-  if (!token || sig !== signClubToken(token)) return null;
-  return token;
+  const value = String(payload || '').trim();
+  return value === CLUB_QR_PAYLOAD ? 'CLUB' : null;
 }
 
 function haversineMeters(lat1, lng1, lat2, lng2) {
@@ -88,11 +67,10 @@ function assertWithinClub(lat, lng, location) {
 
 module.exports = {
   GATE_PREFIX,
+  CLUB_QR_PAYLOAD,
   DEFAULT_CLUB_CENTER,
   DEFAULT_RADIUS_METERS,
   attendanceHours,
-  newClubQrToken,
-  makeClubQrPayload,
   parseClubQrPayload,
   haversineMeters,
   normalizeClubLocation,

@@ -2,14 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Printer, QrCode } from "lucide-react";
+import { QrCode } from "lucide-react";
 import Link from "next/link";
 import { Shell } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api";
 import { DataTable, TableEmpty, matchesQuery, useClientTable } from "@/components/data-table";
 import { FormDrawer } from "@/components/form-drawer";
@@ -25,10 +24,6 @@ type Row = {
   Member?: { name: string; memberCode: string };
 };
 
-function qrSrc(payload: string, size = 280) {
-  return `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&margin=10&data=${encodeURIComponent(payload)}`;
-}
-
 function when(value?: string | null) {
   if (!value) return "—";
   return new Date(value).toLocaleString("mn-MN", { hour12: false });
@@ -36,7 +31,6 @@ function when(value?: string | null) {
 
 export default function AttendancePage() {
   const [items, setItems] = useState<Row[]>([]);
-  const [payload, setPayload] = useState("");
   const [query, setQuery] = useState("");
   const [scanValue, setScanValue] = useState("");
   const [open, setOpen] = useState(false);
@@ -46,15 +40,9 @@ export default function AttendancePage() {
     setItems((await api<{ attendance: Row[] }>("/api/admin/attendance")).attendance);
   }, []);
 
-  const loadQr = useCallback(async () => {
-    const data = await api<{ payload: string }>("/api/admin/attendance/qr");
-    setPayload(data.payload);
-  }, []);
-
   useEffect(() => {
     loadRows().catch((e) => toast.error(e.message));
-    loadQr().catch((e) => toast.error(e.message));
-  }, [loadRows, loadQr]);
+  }, [loadRows]);
 
   const filtered = useMemo(
     () => items.filter((r) => matchesQuery(query, [r.Member?.name, r.Member?.memberCode, r.note, r.title])),
@@ -85,64 +73,20 @@ export default function AttendancePage() {
     }
   }
 
-  function printQr() {
-    if (!payload) return;
-    const src = qrSrc(payload, 480);
-    const win = window.open("", "_blank", "width=640,height=720");
-    if (!win) return;
-    win.document.write(`<!doctype html><html><head><title>PRIME ирц QR</title>
-      <style>
-        body { font-family: sans-serif; text-align: center; padding: 32px; color: #111; }
-        img { width: 420px; height: 420px; }
-        h1 { font-size: 22px; margin: 16px 0 8px; }
-        p { color: #555; font-size: 14px; }
-      </style></head><body>
-      <h1>PRIME Club</h1>
-      <p>Ирц бүртгэх QR · Аппаараа уншуулна</p>
-      <img src="${src}" alt="PRIME ирц QR" />
-      </body></html>`);
-    win.document.close();
-    win.focus();
-    win.onload = () => win.print();
-  }
-
   return (
     <Shell>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Ирц / QR</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Ирц</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Нэг QR-ийг хэвлэж клубт тавина. Гишүүн аппаараа уншуулж ирнэ, явахдаа явсан товч дарна.
-            Байршлыг <Link href="/settings" className="text-primary underline">Тохиргоо</Link> дээр OpenStreetMap-аар оруулна.
+            Гишүүн аппаараа уншуулж ирнэ, явахдаа явсан товч дарна.
+            Байршлыг <Link href="/settings" className="text-primary underline">Тохиргоо</Link> дээр оруулна.
           </p>
         </div>
         <Button onClick={() => setOpen(true)} variant="outline">
           <QrCode className="size-4" /> Гишүүний QR
         </Button>
       </div>
-
-      <Card className="mb-8">
-        <CardHeader className="flex flex-row items-start justify-between gap-3">
-          <div>
-            <CardTitle>Клубын QR</CardTitle>
-            <CardDescription>Хэвлээд клубт байрлуулна. Шинэчлэгдэхгүй.</CardDescription>
-          </div>
-          <Button variant="outline" size="sm" onClick={printQr} disabled={!payload}>
-            <Printer className="size-4" /> Хэвлэх
-          </Button>
-        </CardHeader>
-        <CardContent className="flex flex-col items-center gap-3 pb-6">
-          <div className="rounded-xl bg-white p-3">
-            {payload ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={qrSrc(payload)} alt="Клубын ирц QR" width={240} height={240} className="size-60" />
-            ) : (
-              <div className="flex size-60 items-center justify-center text-muted-foreground">QR ачаалж байна...</div>
-            )}
-          </div>
-          <p className="text-center text-xs text-muted-foreground">Апп дээрээс уншуулна. Байршлыг шалгана.</p>
-        </CardContent>
-      </Card>
 
       <DataTable
         search={query}
