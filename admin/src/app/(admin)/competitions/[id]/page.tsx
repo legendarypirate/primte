@@ -711,7 +711,7 @@ export default function CompetitionDetailPage() {
               {publishing ? "Хадгалж байна..." : "Ноорог болгох"}
             </Button>
           ) : (
-            <Button variant="outline" className="h-10 px-5" disabled={publishing} onClick={() => setPublishedState(true)}>
+            <Button className="h-10 px-5" disabled={publishing} onClick={() => setPublishedState(true)}>
               {publishing ? "Нийтэлж байна..." : "Нийтлэх"}
             </Button>
           )}
