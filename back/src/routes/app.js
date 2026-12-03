@@ -25,7 +25,8 @@ const { loadClubStatus } = require('../services/clubStatus');
 const { loadBranding } = require('../services/branding');
 const { decorateCategories } = require('../services/productCategoryService');
 const { listPointHistory } = require('../services/pointLedger');
-const { parseGatePayload } = require('../domain/attendance');
+const { parseClubQrPayload, assertWithinClub } = require('../domain/attendance');
+const { loadClubLocation, loadClubQr, isCurrentClubQr } = require('../services/clubGate');
 const { filterNoticesForTypeIds } = require('../domain/notices');
 const { publicCompetitionWhere, haltIfNotPublic, competitionLookupInclude, findCompetitionByRef } = require('../domain/competitions');
 const { chargeableFee } = require('../domain/fees');
@@ -36,7 +37,7 @@ const {
   assertEligibleCategory,
 } = require('../domain/personCategories');
 const competitionIncludes = competitionLookupInclude({ MatchType, CompetitionLevel });
-const { applyGate, openSession, serializeSession, listPresentToday } = require('../services/attendanceService');
+const { checkIn, checkOut, openSession, serializeSession, listPresentToday } = require('../services/attendanceService');
 const {
   serializeMember,
   serializeProduct,
@@ -778,12 +779,37 @@ router.post('/attendance/scan', async (req, res) => {
   if (!memberHasPermission(req.member, 'app.attendance')) {
     return res.status(403).json({ message: 'Таны гишүүнчлэлийн түвшинд өдөр тутмын бэлтгэл / QR эрхгүй.' });
   }
-  const direction = parseGatePayload(req.body?.payload);
-  if (!direction) {
-    return res.status(400).json({ message: 'Клубын ирцийн QR буруу эсвэл хугацаа дууссан. Дахин уншуулна уу.' });
+  if (!parseClubQrPayload(req.body?.payload)) {
+    return res.status(400).json({ message: 'Клубын ирцийн QR буруу байна. Хэвлэсэн кодыг уншуулна уу.' });
   }
   try {
-    const result = await applyGate(req.member, direction);
+    const [qr, location] = await Promise.all([loadClubQr(), loadClubLocation()]);
+    if (!isCurrentClubQr(req.body?.payload, qr.token)) {
+      return res.status(400).json({ message: 'Клубын ирцийн QR буруу байна. Хэвлэсэн кодыг уншуулна уу.' });
+    }
+    assertWithinClub(req.body?.latitude, req.body?.longitude, location);
+    const result = await checkIn(req.member);
+    await req.member.reload();
+    res.json({
+      action: result.action,
+      message: result.message,
+      hours: result.hours,
+      xpAwarded: result.xpAwarded,
+      session: serializeSession(result.attendance),
+      member: serializeMember(req.member, req),
+      club: await loadClubStatus(),
+    });
+  } catch (e) {
+    res.status(e.statusCode || 400).json({ message: e.message });
+  }
+});
+
+router.post('/attendance/check-out', async (req, res) => {
+  if (!memberHasPermission(req.member, 'app.attendance')) {
+    return res.status(403).json({ message: 'Таны гишүүнчлэлийн түвшинд өдөр тутмын бэлтгэл / QR эрхгүй.' });
+  }
+  try {
+    const result = await checkOut(req.member);
     await req.member.reload();
     res.json({
       action: result.action,

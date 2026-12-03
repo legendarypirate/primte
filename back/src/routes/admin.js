@@ -29,8 +29,9 @@ const { normalizeBranding, serializeBranding } = require('../services/branding')
 const { notifyClubStatus } = require('../services/clubNotify');
 const { notifyPublishedNotice } = require('../services/noticeNotify');
 const { startOfClubDay, clubDateKey, normalizeClubHours, normalizeClubDates } = require('../domain/club');
-const { makeGatePayload, GATE_TTL_MS, attendanceHours, GATE_PREFIX } = require('../domain/attendance');
+const { attendanceHours, GATE_PREFIX } = require('../domain/attendance');
 const { applyGate, openSession, serializeSession } = require('../services/attendanceService');
+const { loadClubLocation, saveClubLocation, loadClubQr } = require('../services/clubGate');
 const {
   serializeMember,
   serializeProduct,
@@ -360,6 +361,7 @@ async function serializeSettings(req) {
     history: Array.isArray(settings.club_open_history) ? settings.club_open_history : [],
   };
   settings.branding = serializeBranding(settings.branding, req);
+  settings.clubLocation = await loadClubLocation();
   return settings;
 }
 
@@ -409,6 +411,10 @@ router.put('/settings', requirePermission('settings.manage'), async (req, res) =
     }
     if (key === 'branding' && value && typeof value === 'object') {
       await Setting.upsert({ key: 'branding', value: normalizeBranding(value) });
+      continue;
+    }
+    if (key === 'clubLocation' && value && typeof value === 'object') {
+      await saveClubLocation(value);
       continue;
     }
     await Setting.upsert({ key, value });
@@ -1226,12 +1232,14 @@ router.get('/attendance', requirePermission('attendance.view'), async (_req, res
   });
 });
 
-router.get('/attendance/gates', requirePermission('attendance.view'), (_req, res) => {
-  res.json({
-    ttl: Math.floor(GATE_TTL_MS / 1000),
-    checkIn: { payload: makeGatePayload('IN'), label: 'Ирсэн' },
-    checkOut: { payload: makeGatePayload('OUT'), label: 'Явсан' },
-  });
+router.get('/attendance/qr', requirePermission('attendance.view'), async (_req, res) => {
+  const [qr, location] = await Promise.all([loadClubQr(), loadClubLocation()]);
+  res.json({ payload: qr.payload, location });
+});
+
+router.put('/attendance/location', requirePermission('settings.manage'), async (req, res) => {
+  const location = await saveClubLocation(req.body || {});
+  res.json({ location });
 });
 
 router.post('/attendance/scan', requirePermission('attendance.scan'), async (req, res) => {

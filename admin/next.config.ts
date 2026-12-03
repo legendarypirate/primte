@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  transpilePackages: ["react-leaflet", "leaflet"],
   // Old public-site URLs → the new website's routes.
   async redirects() {
     return [

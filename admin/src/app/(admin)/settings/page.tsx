@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Shell } from "@/components/shell";
@@ -13,6 +14,18 @@ import { IconActionButton } from "@/components/icon-action-button";
 import { DatePicker } from "@/components/date-picker";
 import { TimeRangePicker } from "@/components/time-picker";
 import { cn } from "@/lib/utils";
+
+const ClubLocationMap = dynamic(
+  () => import("@/components/club-location-map").then((mod) => mod.ClubLocationMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex min-h-90 items-center justify-center rounded-xl border bg-muted/30 text-sm text-muted-foreground">
+        Газрын зураг ачаалж байна…
+      </div>
+    ),
+  }
+);
 
 type ClubHistory = {
   id: string;
@@ -39,6 +52,20 @@ type ClubDate = {
 
 type BrandingSettings = {
   imageUrl: string;
+};
+
+type ClubLocation = {
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  address?: string;
+};
+
+const DEFAULT_LOCATION: ClubLocation = {
+  latitude: 47.9189,
+  longitude: 106.917,
+  radiusMeters: 100,
+  address: "",
 };
 
 const DEFAULT_BRANDING: BrandingSettings = {
@@ -130,6 +157,8 @@ export default function SettingsPage() {
   const [toggling, setToggling] = useState(false);
   const [branding, setBranding] = useState<BrandingSettings>(DEFAULT_BRANDING);
   const [savingBrand, setSavingBrand] = useState(false);
+  const [location, setLocation] = useState<ClubLocation>(DEFAULT_LOCATION);
+  const [savingLocation, setSavingLocation] = useState(false);
 
   function applyClub(club: ClubSettings) {
     const weekly = normalizeHours(club.weeklyHours || club.hours);
@@ -144,10 +173,13 @@ export default function SettingsPage() {
   }
 
   async function load() {
-    const data = await api<{ settings: { club?: ClubSettings; branding?: BrandingSettings } }>("/api/admin/settings");
+    const data = await api<{ settings: { club?: ClubSettings; branding?: BrandingSettings; clubLocation?: ClubLocation } }>("/api/admin/settings");
     applyClub(data.settings.club || { open: true, todayCount: 0, capacity: 40, hours: WEEKDAYS, history: [] });
     const next = data.settings.branding || DEFAULT_BRANDING;
     setBranding({ imageUrl: next.imageUrl || (next as { logoUrl?: string }).logoUrl || "" });
+    if (data.settings.clubLocation) {
+      setLocation({ ...DEFAULT_LOCATION, ...data.settings.clubLocation });
+    }
   }
 
   useEffect(() => {
@@ -213,6 +245,21 @@ export default function SettingsPage() {
     }
   }
 
+  async function saveLocation() {
+    setSavingLocation(true);
+    try {
+      await api("/api/admin/settings", {
+        method: "PUT",
+        body: JSON.stringify({ clubLocation: location }),
+      });
+      toast.success("Клубын байршлыг хадгаллаа");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Алдаа");
+    } finally {
+      setSavingLocation(false);
+    }
+  }
+
   async function saveBranding() {
     setSavingBrand(true);
     try {
@@ -260,6 +307,69 @@ export default function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+      <Card className="mb-6">
+        <CardHeader>
+          <CardTitle>Клубын байршил</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Газрын зураг дээр дарж pin тавина. Гишүүн QR уншуулахад энэ {location.radiusMeters}м радиуст байх ёстой.
+          </p>
+          <div className="h-90 overflow-hidden rounded-xl border">
+            <ClubLocationMap
+              point={{ lat: location.latitude, lng: location.longitude, radiusMeters: location.radiusMeters }}
+              onChange={(lat, lng) => setLocation((prev) => ({
+                ...prev,
+                latitude: Number(lat.toFixed(7)),
+                longitude: Number(lng.toFixed(7)),
+              }))}
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label>Хаяг</Label>
+              <Input
+                value={location.address || ""}
+                placeholder="Дүүрэг, хороо, гудамж"
+                onChange={(e) => setLocation((prev) => ({ ...prev, address: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Ирцийн радиус (метр)</Label>
+              <Input
+                type="number"
+                min={50}
+                max={500}
+                value={location.radiusMeters}
+                onChange={(e) => setLocation((prev) => ({ ...prev, radiusMeters: Number(e.target.value) || 100 }))}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Latitude</Label>
+              <Input
+                type="number"
+                step="any"
+                value={location.latitude}
+                onChange={(e) => setLocation((prev) => ({ ...prev, latitude: Number(e.target.value) }))}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label>Longitude</Label>
+              <Input
+                type="number"
+                step="any"
+                value={location.longitude}
+                onChange={(e) => setLocation((prev) => ({ ...prev, longitude: Number(e.target.value) }))}
+              />
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <Button onClick={saveLocation} disabled={savingLocation}>
+              {savingLocation ? "Хадгалж байна..." : "Байршил хадгалах"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)]">
         <Card>
           <CardHeader>
@@ -278,7 +388,7 @@ export default function SettingsPage() {
             <div className="space-y-1">
               <Label>Өнөөдрийн ирц</Label>
               <div className="rounded-lg border border-border px-3 py-2 text-sm">
-                {todayCount}/{capacity} <span className="text-muted-foreground">· QR уншуулалтаар автоматаар нэмэгдэнэ</span>
+                {todayCount}/{capacity} <span className="text-muted-foreground">· Аппын QR уншуулалтаар автоматаар нэмэгдэнэ</span>
               </div>
             </div>
             <div className="space-y-1">

@@ -49,7 +49,7 @@ async function checkIn(member) {
   if (open) {
     const todayStart = startOfClubDay();
     if (new Date(open.createdAt) >= todayStart) {
-      fail('Та аль хэдийн ирсэн бүртгэлтэй байна. Явсан QR-ээ уншуулна уу.');
+      fail('Та аль хэдийн ирсэн бүртгэлтэй байна. Явсан товчийг дарна уу.');
     }
     await closeSession(member, open, todayStart);
   }
@@ -57,7 +57,7 @@ async function checkIn(member) {
     memberId: member.id,
     kind: 'club',
     title: 'Клубт ирсэн',
-    note: 'QR ирц',
+    note: 'Клубт ирсэн',
   });
   return {
     action: 'check_in',
@@ -70,7 +70,7 @@ async function checkIn(member) {
 
 async function checkOut(member) {
   const open = await openSession(member.id);
-  if (!open) fail('Ирсэн бүртгэл олдсонгүй. Эхлээд ирсэн QR-ээ уншуулна уу.');
+  if (!open) fail('Ирсэн бүртгэл олдсонгүй. Эхлээд клубын QR-ээ уншуулна уу.');
   const closed = await closeSession(member, open, new Date());
   const { hours, xpAwarded } = closed;
   return {
