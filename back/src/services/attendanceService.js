@@ -3,6 +3,7 @@ const { Attendance, Member } = require('../models');
 const { attendanceHours } = require('../domain/attendance');
 const { startOfClubDay, clubTime } = require('../domain/club');
 const { awardTrainingHourXp } = require('./pointLedger');
+const { loadClubStatus } = require('./clubStatus');
 
 async function openSession(memberId) {
   return Attendance.findOne({
@@ -83,6 +84,10 @@ async function checkOutAllPresent() {
 }
 
 async function checkIn(member) {
+  const club = await loadClubStatus();
+  if (club.open === false) {
+    fail('Клуб хаалттай байна. Ирсэн бүртгэл хийх боломжгүй.', 403);
+  }
   const open = await openSession(member.id);
   if (open) {
     const todayStart = startOfClubDay();

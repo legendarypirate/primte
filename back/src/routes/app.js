@@ -784,6 +784,10 @@ router.post('/attendance/scan', async (req, res) => {
     return res.status(400).json({ message: 'Клубын ирцийн QR буруу байна. Хэвлэсэн кодыг уншуулна уу.' });
   }
   try {
+    const club = await loadClubStatus();
+    if (club.open === false) {
+      return res.status(403).json({ message: 'Клуб хаалттай байна. Ирсэн бүртгэл хийх боломжгүй.' });
+    }
     const location = await loadClubLocation();
     assertWithinClub(req.body?.latitude, req.body?.longitude, location);
     const result = await checkIn(req.member);
