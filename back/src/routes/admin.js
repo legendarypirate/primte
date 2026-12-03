@@ -1858,10 +1858,28 @@ router.post(
         .status(400)
         .json({ message: "Ирсэн (явсан дараагүй) гишүүн олдсонгүй." });
     }
+    const title = "PRIME";
+    const body = "Та явсан товчоо дарна уу";
+    let notice = null;
+    try {
+      notice = await Notice.create({
+        title,
+        body,
+        published: true,
+        memberTypeIds: [],
+        memberIds,
+      });
+    } catch (err) {
+      console.error("FCM: failed to save leave reminder notice", err);
+    }
     const result = await broadcastToMembers(memberIds, {
-      title: "PRIME",
-      body: "Та явсан товчоо дарна уу",
-      data: { type: "attendance", action: "leave" },
+      title,
+      body,
+      data: {
+        type: "notice",
+        noticeId: notice ? String(notice.id) : "",
+        action: "leave",
+      },
       includeParents: false,
     });
     res.json({

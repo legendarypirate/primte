@@ -10,6 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
 import { api, tugrik } from "@/lib/api";
 import { ActionCell, IconActionButton } from "@/components/icon-action-button";
 import { DataTable, FilterField, StatusBadge, TableEmpty, matchesQuery, useClientTable } from "@/components/data-table";
@@ -60,10 +61,15 @@ function competitionHasAnyLevel(c: Competition, ids: string[]) {
   return ids.some((id) => c.competitionLevelId === id || c.competitionLevel?.id === id || c.level === id);
 }
 
-function competitionTypeLabel(c: Competition) {
+function competitionTypeNames(c: Competition) {
   const names = (c.matchTypes || []).map((type) => type.name).filter(Boolean);
-  if (names.length) return names.join(" · ");
-  return c.subtitle || "";
+  if (names.length) return names;
+  const subtitle = c.subtitle?.trim();
+  return subtitle ? [subtitle] : [];
+}
+
+function competitionTypeLabel(c: Competition) {
+  return competitionTypeNames(c).join(" · ");
 }
 
 function toggleId(ids: string[], id: string) {
@@ -246,9 +252,7 @@ export default function CompetitionsPage() {
                 <option value="">Бүх төлөв</option>
                 <option value="draft">Ноорог</option>
                 <option value="published">Нийтэлсэн</option>
-                <option value="upcoming">upcoming</option>
-                <option value="open">open</option>
-                <option value="past">past</option>
+                <option value="past">Дууссан</option>
               </FieldSelect>
             </FilterField>
             {matchTypes.length > 0 && (
@@ -287,16 +291,29 @@ export default function CompetitionsPage() {
                 <TableCell>
                   <div className="font-medium">{c.title}</div>
                 </TableCell>
-                <TableCell>{competitionTypeLabel(c) || "—"}</TableCell>
+                <TableCell>
+                  {competitionTypeNames(c).length ? (
+                    <div className="flex flex-col items-start gap-1">
+                      {competitionTypeNames(c).map((name) => (
+                        <Badge
+                          key={name}
+                          variant="secondary"
+                          className="h-auto rounded-md px-2 py-0.5 text-[11px] font-medium leading-tight"
+                        >
+                          {name}
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : (
+                    "—"
+                  )}
+                </TableCell>
                 <TableCell>{c.level || "—"}</TableCell>
                 <TableCell>{String(c.eventDate || "").slice(0, 10)}</TableCell>
                 <TableCell>{tugrik(c.fee)}</TableCell>
                 <TableCell>{c.joined || 0}/{c.capacity}</TableCell>
                 <TableCell>
-                  <div className="flex flex-col gap-1">
-                    <StatusBadge active={c.published !== false} activeLabel="Нийтэлсэн" inactiveLabel="Ноорог" />
-                    <span className="text-xs text-muted-foreground">{c.status}</span>
-                  </div>
+                  <StatusBadge active={c.published !== false} activeLabel="Нийтэлсэн" inactiveLabel="Ноорог" />
                 </TableCell>
                 <TableCell>
                   <ActionCell>

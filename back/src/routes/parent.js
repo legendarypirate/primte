@@ -20,7 +20,7 @@ const {
 } = require('../models');
 const { requireParent } = require('../middleware/auth');
 const { loadClubStatus } = require('../services/clubStatus');
-const { filterNoticesForTypeIds } = require('../domain/notices');
+const { filterNoticesForAudience } = require('../domain/notices');
 const { publicCompetitionWhere, haltIfNotPublic, competitionLookupInclude, findCompetitionByRef } = require('../domain/competitions');
 const competitionIncludes = competitionLookupInclude({ MatchType, CompetitionLevel });
 const { listPointHistory } = require('../services/pointLedger');
@@ -126,13 +126,16 @@ async function getChildForParent(parentId, childId) {
 
 router.get('/home', async (req, res) => {
   const children = await loadParentChildren(req.parent.id);
-  const notices = filterNoticesForTypeIds(
+  const notices = filterNoticesForAudience(
     await Notice.findAll({
       where: { published: true },
       order: [['createdAt', 'DESC']],
       limit: 30,
     }),
-    children.map((child) => child.memberTypeId)
+    {
+      typeIds: children.map((child) => child.memberTypeId),
+      childMemberIds: children.map((child) => child.id),
+    }
   ).slice(0, 5);
   res.json({
     parent: {
@@ -419,12 +422,15 @@ router.get('/notices', async (req, res) => {
     }),
     Member.findAll({
       where: { parentAccountId: req.parent.id },
-      attributes: ['memberTypeId'],
+      attributes: ['id', 'memberTypeId'],
     }),
   ]);
-  const notices = filterNoticesForTypeIds(
+  const notices = filterNoticesForAudience(
     rows,
-    children.map((child) => child.memberTypeId)
+    {
+      typeIds: children.map((child) => child.memberTypeId),
+      childMemberIds: children.map((child) => child.id),
+    }
   );
   res.json({ notices: notices.map(serializeNotice) });
 });

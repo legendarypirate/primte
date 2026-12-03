@@ -1,7 +1,7 @@
 const { membershipDisplayLabel, membershipDisplayLevel } = require('../domain/membership');
 const { clubTime } = require('../domain/club');
 const { resolveMemberNames } = require('../domain/names');
-const { normalizeMemberTypeIds } = require('../domain/notices');
+const { normalizeMemberTypeIds, noticeMemberIds } = require('../domain/notices');
 const { memberRoleSlug, matchPermissionForCompetition } = require('../rbac/catalog');
 const { quoteCompetitionFee, sanitizeFeeSchedule } = require('../domain/fees');
 const { permissionsForMember, memberHasPermission } = require('../services/rbacService');
@@ -480,6 +480,7 @@ function serializeNotice(notice) {
     body: notice.body,
     published: Boolean(notice.published),
     memberTypeIds: normalizeMemberTypeIds(notice.memberTypeIds),
+    memberIds: noticeMemberIds(notice),
     createdAt: notice.createdAt,
     timeLabel: formatDateTime(notice.createdAt),
   };

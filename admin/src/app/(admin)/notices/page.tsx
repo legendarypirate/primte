@@ -24,6 +24,7 @@ type Notice = {
   published: boolean;
   createdAt: string;
   memberTypeIds?: string[];
+  memberIds?: string[];
 };
 
 const emptyForm = { title: "", body: "", memberTypeIds: [] as string[] };
@@ -131,6 +132,8 @@ export default function NoticesPage() {
   }
 
   function typeLabels(notice: Notice) {
+    const memberCount = (notice.memberIds || []).filter(Boolean).length;
+    if (memberCount) return [`Ирц · ${memberCount} гишүүн`];
     const ids = noticeTypeIds(notice);
     if (!ids.length) return ["Бүгд"];
     return ids.map((id) => typeName[id] || "Төрөл");

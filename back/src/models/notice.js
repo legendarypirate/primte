@@ -7,6 +7,7 @@ const Notice = sequelize.define('Notice', {
   body: { type: DataTypes.TEXT, allowNull: false },
   published: { type: DataTypes.BOOLEAN, defaultValue: true },
   memberTypeIds: { type: DataTypes.JSONB, defaultValue: [], field: 'member_type_ids' },
+  memberIds: { type: DataTypes.JSONB, defaultValue: [], field: 'member_ids' },
 });
 
 module.exports = Notice;
