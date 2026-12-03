@@ -66,9 +66,17 @@ function competitionTypeLabel(c: Competition) {
   return c.subtitle || "";
 }
 
-function toggleId(ids: string[], id: string, wasAll: boolean) {
-  if (ids.includes(id)) return ids.filter((value) => value !== id);
-  return wasAll ? [id] : [...ids, id];
+function toggleId(ids: string[], id: string) {
+  return ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id];
+}
+
+const ROMANS = ["", "I", "II", "III", "IV", "V"];
+
+function shortLevelName(name: string, rank?: number) {
+  const roman = name.match(/\b(I{1,3}|IV|V|VI{0,3}|IX|X)\b/i)?.[1];
+  if (roman) return roman.toUpperCase();
+  if (rank && ROMANS[rank]) return ROMANS[rank];
+  return name.replace(/^level\s+/i, "").trim() || name;
 }
 
 function CheckFilters({
@@ -80,32 +88,23 @@ function CheckFilters({
   value: string[];
   onChange: (ids: string[]) => void;
 }) {
-  const all = value.length === 0;
   return (
-    <div className="flex flex-wrap gap-2">
-      <label
-        className={cn(
-          "flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm",
-          all ? "border-primary bg-primary/10 text-primary" : "border-border"
-        )}
-      >
-        <input type="checkbox" checked={all} onChange={() => onChange([])} />
-        Бүгд
-      </label>
+    <div className="flex items-center gap-1">
       {options.map((option) => {
         const checked = value.includes(option.id);
         return (
           <label
             key={option.id}
             className={cn(
-              "flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm",
-              checked ? "border-primary bg-primary/10 text-primary" : "border-border"
+              "flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-xs",
+              checked ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground"
             )}
           >
             <input
               type="checkbox"
               checked={checked}
-              onChange={() => onChange(toggleId(value, option.id, all))}
+              onChange={() => onChange(toggleId(value, option.id))}
+              className="size-3.5 accent-primary"
             />
             {option.name}
           </label>
@@ -255,13 +254,17 @@ export default function CompetitionsPage() {
               </FieldSelect>
             </FilterField>
             {matchTypes.length > 0 && (
-              <FilterField label="Төрөл" className="w-full min-w-full">
+              <FilterField label="Төрөл" className="min-w-0 flex-row items-center gap-2">
                 <CheckFilters options={matchTypes} value={matchTypeIds} onChange={setMatchTypeIds} />
               </FilterField>
             )}
             {usedLevels.length > 0 && (
-              <FilterField label="Түвшин" className="w-full min-w-full">
-                <CheckFilters options={usedLevels} value={levelIds} onChange={setLevelIds} />
+              <FilterField label="Түвшин" className="min-w-0 flex-row items-center gap-2">
+                <CheckFilters
+                  options={usedLevels.map((level) => ({ id: level.id, name: shortLevelName(level.name, level.rank) }))}
+                  value={levelIds}
+                  onChange={setLevelIds}
+                />
               </FilterField>
             )}
           </>
