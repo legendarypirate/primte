@@ -28,12 +28,13 @@ async function listPresentToday() {
   });
 }
 
-async function closeSession(member, open, checkOutAt) {
+async function closeSession(member, open, checkOutAt, { autoClosed = false } = {}) {
   const hours = attendanceHours(open.createdAt, checkOutAt);
+  const range = `${clubTime(open.createdAt)}–${clubTime(checkOutAt)}`;
   await open.update({
     checkOutAt,
     title: hours >= 1 ? `Клубт ${hours} цаг` : 'Клубт ирсэн',
-    note: `${clubTime(open.createdAt)}–${clubTime(checkOutAt)}`,
+    note: autoClosed ? `${range} · Клуб хаагдсан` : range,
   });
   await open.reload();
   let xpAwarded = 0;
@@ -42,6 +43,43 @@ async function closeSession(member, open, checkOutAt) {
     if (awarded) xpAwarded = hours;
   }
   return { hours, xpAwarded, attendance: open };
+}
+
+async function checkOutAllPresent() {
+  const todayStart = startOfClubDay();
+  const now = new Date();
+  const rows = await Attendance.findAll({
+    where: { checkOutAt: null },
+    include: [{ model: Member }],
+    order: [['createdAt', 'ASC']],
+  });
+  const closed = [];
+  const seen = new Set();
+  for (const row of rows) {
+    const isToday = new Date(row.createdAt) >= todayStart;
+    const member = row.Member;
+    if (isToday) {
+      if (member) {
+        await closeSession(member, row, now, { autoClosed: true });
+      } else {
+        await row.update({
+          checkOutAt: now,
+          title: row.title || 'Клубт ирсэн',
+          note: 'Клуб хаагдсан',
+        });
+      }
+      if (row.memberId && !seen.has(row.memberId)) {
+        seen.add(row.memberId);
+        closed.push({ memberId: row.memberId, attendanceId: row.id });
+      }
+    } else {
+      await row.update({
+        checkOutAt: row.createdAt || now,
+        note: row.note || 'Явсан бүртгэлгүй хаагдсан',
+      });
+    }
+  }
+  return closed;
 }
 
 async function checkIn(member) {
@@ -105,6 +143,7 @@ module.exports = {
   listPresentToday,
   checkIn,
   checkOut,
+  checkOutAllPresent,
   applyGate,
   serializeSession,
   clubTime,

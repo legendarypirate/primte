@@ -44,6 +44,52 @@ async function collectDeviceTokensForMemberTypes(memberTypeIds) {
   return uniqueTokens([...members, ...parents]);
 }
 
+async function collectDeviceTokensForMembers(memberIds, { includeParents = true } = {}) {
+  const ids = [...new Set((memberIds || []).filter(Boolean))];
+  if (!ids.length) return [];
+
+  const members = await Member.findAll({
+    where: { id: { [Op.in]: ids } },
+    attributes: ['fcmToken', 'parentAccountId'],
+  });
+  if (!includeParents) return uniqueTokens(members);
+
+  const parentIds = [...new Set(members.map((row) => row.parentAccountId).filter(Boolean))];
+  const parents = parentIds.length
+    ? await Parent.findAll({
+        where: { id: { [Op.in]: parentIds }, fcmToken: { [Op.ne]: null } },
+        attributes: ['fcmToken'],
+      })
+    : [];
+  return uniqueTokens([...members, ...parents]);
+}
+
+async function broadcastToMembers(memberIds, { title, body, data = {}, includeParents = true } = {}) {
+  if (!isPushConfigured()) {
+    console.warn('FCM: member broadcast skipped — Firebase is not configured');
+    return { skipped: true, successCount: 0, failureCount: 0, tokenCount: 0 };
+  }
+
+  const tokens = await collectDeviceTokensForMembers(memberIds, { includeParents });
+  const result = {
+    skipped: false,
+    topic: null,
+    successCount: 0,
+    failureCount: 0,
+    tokenCount: tokens.length,
+  };
+  if (!tokens.length) {
+    console.log(`FCM: broadcast "${title}" skipped — no tokens for ${memberIds?.length || 0} members`);
+    return result;
+  }
+
+  const tokenResult = await sendToTokens(tokens, { title, body, data });
+  result.successCount = tokenResult.successCount;
+  result.failureCount = tokenResult.failureCount;
+  console.log(`FCM: broadcast "${title}" tokens=${tokenResult.successCount}/${tokens.length} members=${memberIds?.length || 0}`);
+  return result;
+}
+
 async function broadcastToAllUsers({ title, body, data = {}, memberTypeIds } = {}) {
   if (!isPushConfigured()) {
     console.warn('FCM: broadcast skipped — Firebase is not configured');
@@ -90,5 +136,7 @@ module.exports = {
   CLUB_TOPIC,
   collectDeviceTokens,
   collectDeviceTokensForMemberTypes,
+  collectDeviceTokensForMembers,
+  broadcastToMembers,
   broadcastToAllUsers,
 };

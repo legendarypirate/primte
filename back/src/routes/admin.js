@@ -42,6 +42,7 @@ const {
   applyGate,
   openSession,
   serializeSession,
+  checkOutAllPresent,
 } = require("../services/attendanceService");
 const {
   loadClubLocation,
@@ -518,6 +519,7 @@ router.put(
   requirePermission("settings.manage"),
   async (req, res) => {
     const entries = Object.entries(req.body || {});
+    let closedPresentCount = 0;
     for (const [key, value] of entries) {
       if (key === "club" && value && typeof value === "object") {
         const current = await Setting.findByPk("club");
@@ -557,7 +559,15 @@ router.put(
         await Setting.upsert({ key: "club", value: next });
         if (openChanged) {
           try {
-            await notifyClubStatus(Boolean(next.open));
+            if (!next.open) {
+              const closed = await checkOutAllPresent();
+              closedPresentCount = closed.length;
+              await notifyClubStatus(false, {
+                memberIds: closed.map((row) => row.memberId),
+              });
+            } else {
+              await notifyClubStatus(true);
+            }
           } catch (err) {
             console.error("FCM: club notify failed", err);
           }
@@ -577,7 +587,10 @@ router.put(
       }
       await Setting.upsert({ key, value });
     }
-    res.json({ settings: await serializeSettings(req) });
+    res.json({
+      settings: await serializeSettings(req),
+      closedPresentCount,
+    });
   },
 );
 

@@ -165,7 +165,7 @@ router.get('/branding', async (req, res) => {
 });
 
 router.get('/home', async (req, res) => {
-  const club = await loadClubStatus();
+  const [club, open] = await Promise.all([loadClubStatus(), openSession(req.member.id)]);
   const competitions = await Competition.findAll({
     where: publicCompetitionWhere({ status: ['upcoming', 'open'] }),
     order: [['eventDate', 'ASC']],
@@ -200,6 +200,7 @@ router.get('/home', async (req, res) => {
     trainings: trainings.map((t) => serializeTraining(t, req)),
     notices: notices.map(serializeNotice),
     unreadNotices: notices.length,
+    present: Boolean(open),
   });
 });
 

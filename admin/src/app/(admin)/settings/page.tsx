@@ -222,11 +222,12 @@ export default function SettingsPage() {
   }
 
   async function saveClub(next: Partial<ClubSettings> & { open: boolean; todayCount: number; capacity: number }) {
-    const data = await api<{ settings: { club?: ClubSettings } }>("/api/admin/settings", {
+    const data = await api<{ settings: { club?: ClubSettings }; closedPresentCount?: number }>("/api/admin/settings", {
       method: "PUT",
       body: JSON.stringify({ club: next }),
     });
     applyClub(data.settings.club || next);
+    return data.closedPresentCount ?? 0;
   }
 
   async function toggleOpen() {
@@ -235,8 +236,14 @@ export default function SettingsPage() {
     setOpen(nextOpen);
     setToggling(true);
     try {
-      await saveClub({ open: nextOpen, todayCount, capacity, hours, dates });
-      toast.success(nextOpen ? "Клуб нээлээ. Гишүүдэд мэдэгдэл илгээлээ." : "Клуб хаалаа. Гишүүдэд мэдэгдэл илгээлээ.");
+      const closedCount = await saveClub({ open: nextOpen, todayCount, capacity, hours, dates });
+      if (nextOpen) {
+        toast.success("Клуб нээлээ. Гишүүдэд мэдэгдэл илгээлээ.");
+      } else if (closedCount > 0) {
+        toast.success(`Клуб хаалаа. Ирсэн ${closedCount} гишүүнийг явсан болгож мэдэгдэл илгээлээ.`);
+      } else {
+        toast.success("Клуб хаалаа.");
+      }
     } catch (e) {
       setOpen(!nextOpen);
       toast.error(e instanceof Error ? e.message : "Алдаа");
@@ -385,6 +392,9 @@ export default function SettingsPage() {
               </div>
               <Toggle checked={open} disabled={toggling} onClick={toggleOpen} />
             </div>
+            <p className="text-xs text-muted-foreground">
+              Хаах үед ирсэн (явсан дараагүй) гишүүдийг автоматаар явсан болгож, зөвхөн тэдэнд мэдэгдэл илгээнэ.
+            </p>
             <div className="space-y-1">
               <Label>Өнөөдрийн ирц</Label>
               <div className="rounded-lg border border-border px-3 py-2 text-sm">

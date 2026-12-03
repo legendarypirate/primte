@@ -1,5 +1,5 @@
 const { Notice } = require('../models');
-const { broadcastToAllUsers, CLUB_TOPIC } = require('./pushBroadcast');
+const { broadcastToAllUsers, broadcastToMembers, CLUB_TOPIC } = require('./pushBroadcast');
 
 function clubStatusCopy(open) {
   if (open) {
@@ -10,24 +10,35 @@ function clubStatusCopy(open) {
   }
   return {
     title: 'PRIME клуб хаагдлаа',
-    body: 'Клуб хаагдсан байна.',
+    body: 'Явсан бүртгэл автоматаар хийгдлээ. Клуб хаагдсан байна.',
   };
 }
 
-async function notifyClubStatus(open) {
+async function notifyClubStatus(open, { memberIds } = {}) {
   const isOpen = Boolean(open);
   const { title, body } = clubStatusCopy(isOpen);
+  const data = { type: 'club', open: isOpen ? 'true' : 'false' };
 
-  try {
-    await Notice.create({ title, body, published: true });
-  } catch (err) {
-    console.error('FCM: failed to create club notice', err);
+  if (isOpen) {
+    try {
+      await Notice.create({ title, body, published: true });
+    } catch (err) {
+      console.error('FCM: failed to create club notice', err);
+    }
+    return broadcastToAllUsers({ title, body, data });
   }
 
-  return broadcastToAllUsers({
+  const ids = [...new Set((memberIds || []).filter(Boolean))];
+  if (!ids.length) {
+    console.log('FCM: club closed — no present members to notify');
+    return { skipped: true, successCount: 0, failureCount: 0, tokenCount: 0 };
+  }
+
+  return broadcastToMembers(ids, {
     title,
     body,
-    data: { type: 'club', open: isOpen ? 'true' : 'false' },
+    data: { ...data, audience: 'present' },
+    includeParents: false,
   });
 }
 
