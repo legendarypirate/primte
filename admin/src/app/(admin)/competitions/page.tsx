@@ -72,14 +72,16 @@ function toggleId(ids: string[], id: string) {
 
 const ROMANS = ["", "I", "II", "III", "IV", "V"];
 
-function shortLevelName(name: string, rank?: number) {
-  const roman = name.match(/\b(I{1,3}|IV|V|VI{0,3}|IX|X)\b/i)?.[1];
-  if (roman) return roman.toUpperCase();
-  if (rank && ROMANS[rank]) return ROMANS[rank];
-  return name.replace(/^level\s+/i, "").trim() || name;
+function shortLevelName(name: string) {
+  const trimmed = name.trim();
+  const roman = trimmed.match(/^level\s*(I{1,3}|IV|V)$/i);
+  if (roman) return roman[1].toUpperCase();
+  const numbered = trimmed.match(/^level\s*([1-5])$/i);
+  if (numbered) return ROMANS[Number(numbered[1])];
+  return trimmed;
 }
 
-function CheckFilters({
+function FilterChips({
   options,
   value,
   onChange,
@@ -91,23 +93,19 @@ function CheckFilters({
   return (
     <div className="flex items-center gap-1">
       {options.map((option) => {
-        const checked = value.includes(option.id);
+        const active = value.includes(option.id);
         return (
-          <label
+          <button
             key={option.id}
+            type="button"
+            onClick={() => onChange(toggleId(value, option.id))}
             className={cn(
-              "flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-xs",
-              checked ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground"
+              "h-8 whitespace-nowrap rounded-md px-2.5 text-xs transition-colors",
+              active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/80"
             )}
           >
-            <input
-              type="checkbox"
-              checked={checked}
-              onChange={() => onChange(toggleId(value, option.id))}
-              className="size-3.5 accent-primary"
-            />
             {option.name}
-          </label>
+          </button>
         );
       })}
     </div>
@@ -255,13 +253,13 @@ export default function CompetitionsPage() {
             </FilterField>
             {matchTypes.length > 0 && (
               <FilterField label="Төрөл" className="min-w-0 flex-row items-center gap-2">
-                <CheckFilters options={matchTypes} value={matchTypeIds} onChange={setMatchTypeIds} />
+                <FilterChips options={matchTypes} value={matchTypeIds} onChange={setMatchTypeIds} />
               </FilterField>
             )}
             {usedLevels.length > 0 && (
               <FilterField label="Түвшин" className="min-w-0 flex-row items-center gap-2">
-                <CheckFilters
-                  options={usedLevels.map((level) => ({ id: level.id, name: shortLevelName(level.name, level.rank) }))}
+                <FilterChips
+                  options={usedLevels.map((level) => ({ id: level.id, name: shortLevelName(level.name) }))}
                   value={levelIds}
                   onChange={setLevelIds}
                 />
