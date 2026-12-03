@@ -6,6 +6,8 @@ const {
   clubTime,
   clubWeekday,
   clubDateKey,
+  parseClubDateTime,
+  clubDateTimeInput,
   shiftClubDate,
   normalizeClock,
   normalizeClubHours,
@@ -96,4 +98,16 @@ test('mergeClubStatus uses live attendance, weekly hours, and date overrides', (
 
 test('clubTime formats hours in Ulaanbaatar', () => {
   assert.equal(clubTime(new Date('2026-10-28T02:30:00.000Z')), '10:30');
+});
+
+test('naive datetime-local is Ulaanbaatar, not UTC', () => {
+  const date = parseClubDateTime('2026-12-03T22:30');
+  assert.equal(date.toISOString(), '2026-12-03T14:30:00.000Z');
+  assert.equal(clubDateTimeInput(date), '2026-12-03T22:30');
+});
+
+test('ISO timestamps keep their instant', () => {
+  const date = parseClubDateTime('2026-12-03T22:30:00.000Z');
+  assert.equal(date.toISOString(), '2026-12-03T22:30:00.000Z');
+  assert.equal(clubDateTimeInput(date), '2026-12-04T06:30');
 });

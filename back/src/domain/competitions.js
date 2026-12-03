@@ -1,4 +1,6 @@
 const { Op } = require('sequelize');
+const { clubDateKey, parseClubDateTime } = require('./club');
+const { toDateOnly } = require('./dates');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -38,6 +40,34 @@ const DEFAULT_COMPETITION_LEVELS = [
 
 function isPublishedCompetition(competition) {
   return Boolean(competition) && competition.published !== false;
+}
+
+function eventLastDateKey(competition = {}) {
+  const end = competition.eventEndDate || competition.eventDate;
+  if (!end) return null;
+  if (end instanceof Date && !Number.isNaN(end.getTime())) return clubDateKey(end);
+  return toDateOnly(end) || null;
+}
+
+function resolveCompetitionStatus(competition = {}, now = new Date()) {
+  const last = eventLastDateKey(competition);
+  if (last && last < clubDateKey(now)) return 'past';
+  const openAt = parseClubDateTime(competition.registrationOpenAt);
+  if (openAt && now < openAt) return 'upcoming';
+  const closeAt = parseClubDateTime(competition.registrationCloseAt);
+  if (closeAt && now > closeAt) return 'upcoming';
+  return 'open';
+}
+
+function notPastCompetitionWhere(now = new Date()) {
+  const today = clubDateKey(now);
+  return {
+    [Op.or]: [
+      { eventEndDate: { [Op.gte]: today } },
+      { eventEndDate: null, eventDate: { [Op.gte]: today } },
+      { eventEndDate: null, eventDate: null },
+    ],
+  };
 }
 
 function publicCompetitionWhere(extra = {}) {
@@ -106,10 +136,12 @@ module.exports = {
   findCompetitionByRef,
   isPublishedCompetition,
   publicCompetitionWhere,
+  notPastCompetitionWhere,
   haltIfNotPublic,
   competitionLookupInclude,
   inferCompetitionLevelRank,
   matchCompetitionLevel,
   ensureCompetitionLevels,
+  resolveCompetitionStatus,
   DEFAULT_COMPETITION_LEVELS,
 };

@@ -30,7 +30,9 @@ import { ActionCell, IconActionButton } from "@/components/icon-action-button";
 import { DataTable, FilterField, StatusBadge, TableEmpty, useClientTable } from "@/components/data-table";
 import { FieldSelect } from "@/components/field-select";
 import { DatePicker } from "@/components/date-picker";
+import { DateTimePicker } from "@/components/date-time-picker";
 import { TimeRangePicker } from "@/components/time-picker";
+import { clubDateTimeInput, clubDateTimeLabel, clubDateTimeToIso } from "@/lib/club-time";
 import { cn } from "@/lib/utils";
 import { emptyFeeSchedule, parseFeeSchedule, FeeScheduleEditor, type FeeSchedule, type ActivityOption } from "@/components/fee-schedule-editor";
 
@@ -343,25 +345,9 @@ function parseDivisionCategories(
   return divisionIds.map((divisionId) => ({ divisionId, categoryIds }));
 }
 
-function toLocalInput(value?: string | null) {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return String(value).slice(0, 10);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 function toDateInput(value?: string | null) {
   if (!value) return "";
   return String(value).slice(0, 10);
-}
-
-function formatLocalDateTime(value?: string | null) {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function statusBadge(status: string) {
@@ -406,8 +392,8 @@ export default function CompetitionDetailPage() {
       subtitle: c.subtitle || "",
       eventDate: toDateInput(c.eventDate as string),
       eventEndDate: toDateInput(c.eventEndDate as string),
-      registrationOpenAt: toLocalInput(c.registrationOpenAt as string),
-      registrationCloseAt: toLocalInput(c.registrationCloseAt as string),
+      registrationOpenAt: clubDateTimeInput(c.registrationOpenAt as string),
+      registrationCloseAt: clubDateTimeInput(c.registrationCloseAt as string),
       location: c.location || "",
       organizer: c.organizer || "",
       capacity: c.capacity ?? 50,
@@ -477,8 +463,15 @@ export default function CompetitionDetailPage() {
         ...form,
         eventDate: form.eventDate || null,
         eventEndDate: form.eventEndDate || null,
-        registrationOpenAt: form.registrationOpenAt || null,
-        registrationCloseAt: form.registrationCloseAt || null,
+        registrationOpenAt: clubDateTimeToIso(form.registrationOpenAt),
+        registrationCloseAt: clubDateTimeToIso(form.registrationCloseAt),
+        feeSchedule: {
+          ...form.feeSchedule,
+          windows: (form.feeSchedule?.windows || []).map((row) => ({
+            ...row,
+            until: clubDateTimeToIso(row.until),
+          })),
+        },
         matchTypeIds: form.matchTypeIds,
       };
       await api(`/api/admin/competitions/${id}`, { method: "PUT", body: JSON.stringify(payload) });
@@ -709,19 +702,19 @@ export default function CompetitionDetailPage() {
           <p className="text-base text-muted-foreground">{joined}/{form.capacity} оролцогч · {tugrik(form.fee)}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button className="h-10 px-5 !bg-emerald-600 text-white hover:!bg-emerald-500" onClick={save}>Хадгалах</Button>
+          <Link href={`/competitions/${id}/scoring`} className={buttonVariants({ variant: "outline", className: "h-10 px-5" })}>
+            <Trophy className="size-4" /> Оноо & үр дүн
+          </Link>
           {published ? (
             <Button variant="outline" className="h-10 px-5" disabled={publishing} onClick={() => setPublishedState(false)}>
               {publishing ? "Хадгалж байна..." : "Ноорог болгох"}
             </Button>
           ) : (
-            <Button className="h-10 px-5" disabled={publishing} onClick={() => setPublishedState(true)}>
+            <Button variant="outline" className="h-10 px-5" disabled={publishing} onClick={() => setPublishedState(true)}>
               {publishing ? "Нийтэлж байна..." : "Нийтлэх"}
             </Button>
           )}
-          <Link href={`/competitions/${id}/scoring`} className={buttonVariants({ variant: "outline", className: "h-10 px-5" })}>
-            <Trophy className="size-4" /> Оноо & үр дүн
-          </Link>
-          <Button variant={published ? "default" : "outline"} className="h-10 px-5" onClick={save}>Хадгалах</Button>
         </div>
       </div>
 
@@ -795,11 +788,11 @@ export default function CompetitionDetailPage() {
               <div className="space-y-1"><Label>Тэмцээн дуусах</Label><DatePicker value={form.eventEndDate} onChange={(eventEndDate) => setForm({ ...form, eventEndDate })} /></div>
               <div className="space-y-1">
                 <Label>Бүртгэл нээгдэх огноо & цаг</Label>
-                <Input type="datetime-local" value={form.registrationOpenAt} onChange={(e) => setForm({ ...form, registrationOpenAt: e.target.value })} />
+                <DateTimePicker value={form.registrationOpenAt} onChange={(registrationOpenAt) => setForm({ ...form, registrationOpenAt })} />
               </div>
               <div className="space-y-1">
                 <Label>Бүртгэл хаагдах огноо & цаг</Label>
-                <Input type="datetime-local" value={form.registrationCloseAt} onChange={(e) => setForm({ ...form, registrationCloseAt: e.target.value })} />
+                <DateTimePicker value={form.registrationCloseAt} onChange={(registrationCloseAt) => setForm({ ...form, registrationCloseAt })} />
               </div>
               <div className="space-y-1"><Label>Байршил</Label><Input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} /></div>
               <div className="space-y-1"><Label>Зохион байгуулагч</Label><Input value={form.organizer} onChange={(e) => setForm({ ...form, organizer: e.target.value })} /></div>
@@ -822,13 +815,6 @@ export default function CompetitionDetailPage() {
                     <Link href="/levels" className="text-primary underline">Түвшин</Link> нэмнэ үү.
                   </p>
                 )}
-              </div>
-              <div className="space-y-1"><Label>Төлөв</Label>
-                <FieldSelect value={form.status} onChange={(status) => setForm({ ...form, status })}>
-                  <option value="upcoming">upcoming</option>
-                  <option value="open">open</option>
-                  <option value="past">past</option>
-                </FieldSelect>
               </div>
               <div className="space-y-1 md:col-span-2">
                 <FileUpload label="Зураг" folder="prime/competitions" value={form.imageUrl} onChange={(imageUrl) => setForm({ ...form, imageUrl })} />
@@ -1317,7 +1303,7 @@ export default function CompetitionDetailPage() {
             <CardContent className="grid gap-5 md:grid-cols-2">
               <p className="md:col-span-2 text-sm text-muted-foreground">
                 {form.registrationOpenAt || form.registrationCloseAt
-                  ? `Бүртгэл: ${formatLocalDateTime(form.registrationOpenAt) || "—"} → ${formatLocalDateTime(form.registrationCloseAt) || "хаагдахгүй"}. Огноог Үндсэн хэсэгт засна.`
+                  ? `Бүртгэл: ${clubDateTimeLabel(form.registrationOpenAt) || "—"} → ${clubDateTimeLabel(form.registrationCloseAt) || "хаагдахгүй"}. Огноог Үндсэн хэсэгт засна.`
                   : "Бүртгэл нээгдэх/хаагдах огноог Үндсэн хэсэгт засна."}
               </p>
               <FeeScheduleEditor

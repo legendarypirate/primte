@@ -161,6 +161,70 @@ function clubTime(value, timeZone = CLUB_TIME_ZONE) {
   }).format(new Date(value));
 }
 
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function clubDateTimeParts(value, timeZone = CLUB_TIME_ZONE) {
+  const parts = {};
+  for (const part of new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(value))) {
+    if (part.type !== 'literal') parts[part.type] = part.value;
+  }
+  return parts;
+}
+
+function clubDateTimeInput(value, timeZone = CLUB_TIME_ZONE) {
+  const parsed = parseClubDateTime(value);
+  if (!parsed) return '';
+  const parts = clubDateTimeParts(parsed, timeZone);
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+function clubDateTimeLabel(value, timeZone = CLUB_TIME_ZONE) {
+  const input = clubDateTimeInput(value, timeZone);
+  return input ? input.replace('T', ' ').replace(/-/g, '.') : '';
+}
+
+function parseClubDateTime(value) {
+  if (value == null || value === '') return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  const raw = String(value).trim();
+  if (!raw || /^invalid date$/i.test(raw)) return null;
+
+  const naive = raw.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2})(?:\.\d+)?)?$/);
+  if (naive) {
+    const date = new Date(`${naive[1]}T${naive[2]}:${naive[3] || '00'}+08:00`);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  const dotted = raw.match(/^(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (dotted) {
+    const date = new Date(
+      `${dotted[1]}-${pad2(dotted[2])}-${pad2(dotted[3])}T${pad2(dotted[4])}:${dotted[5]}:${dotted[6] || '00'}+08:00`,
+    );
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  const short = raw.match(/^(\d{1,2})[.\-/](\d{1,2})[ T](\d{1,2}):(\d{2})$/);
+  if (short) {
+    const year = clubDateKey(new Date()).slice(0, 4);
+    return parseClubDateTime(
+      `${year}-${pad2(short[1])}-${pad2(short[2])}T${pad2(short[3])}:${short[4]}`,
+    );
+  }
+
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 module.exports = {
   CLUB_TIME_ZONE,
   WEEKDAY_LABELS,
@@ -178,4 +242,7 @@ module.exports = {
   serializeUpcomingHours,
   mergeClubStatus,
   clubTime,
+  parseClubDateTime,
+  clubDateTimeInput,
+  clubDateTimeLabel,
 };

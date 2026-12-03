@@ -1,5 +1,6 @@
+const { resolveCompetitionStatus } = require('../domain/competitions');
 const { membershipDisplayLabel, membershipDisplayLevel } = require('../domain/membership');
-const { clubTime } = require('../domain/club');
+const { clubTime, clubDateKey } = require('../domain/club');
 const { resolveMemberNames } = require('../domain/names');
 const { normalizeMemberTypeIds, noticeMemberIds } = require('../domain/notices');
 const { memberRoleSlug, matchPermissionForCompetition } = require('../rbac/catalog');
@@ -97,7 +98,7 @@ function formatDateTime(value) {
   if (!value) return '';
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
-  return `${formatDate(d)} ${formatTime(d)}`;
+  return `${clubDateKey(d).replace(/-/g, '.')} ${clubTime(d)}`;
 }
 
 function dateRangeLabel(start, end) {
@@ -190,7 +191,7 @@ function serializeCompetitionLevel(competition = {}, extra = {}) {
 function serializeCompetition(competition, req, extra = {}) {
   const registration = extra.registration || null;
   const isRegistered = Boolean(extra.registered || registration);
-  const status = competition.status || 'upcoming';
+  const status = resolveCompetitionStatus(competition);
 
   const matchTypeIds = competitionMatchTypeIds(competition);
   const matchTypes = extra.matchTypes

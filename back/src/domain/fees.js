@@ -1,3 +1,5 @@
+const { parseClubDateTime } = require('./club');
+
 const GROUP_KEYS = ['junior', 'student', 'official'];
 
 function emptyAudiences() {
@@ -37,15 +39,13 @@ function clampPercent(value, fallback = 0, max = 100) {
 }
 
 function parseWhen(value) {
-  if (value == null || value === '') return null;
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? null : d;
+  return parseClubDateTime(value);
 }
 
 function dateOrNull(value) {
   if (value == null || value === '') return null;
-  const raw = String(value).trim();
-  return parseWhen(raw) ? raw : null;
+  const d = parseClubDateTime(value);
+  return d ? d.toISOString() : null;
 }
 
 function sanitizeAudiences(input) {

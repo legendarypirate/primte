@@ -28,7 +28,7 @@ const { listPointHistory } = require('../services/pointLedger');
 const { parseClubQrPayload, assertWithinClub } = require('../domain/attendance');
 const { loadClubLocation } = require('../services/clubGate');
 const { filterNoticesForAudience } = require('../domain/notices');
-const { publicCompetitionWhere, haltIfNotPublic, competitionLookupInclude, findCompetitionByRef } = require('../domain/competitions');
+const { publicCompetitionWhere, notPastCompetitionWhere, haltIfNotPublic, competitionLookupInclude, findCompetitionByRef, resolveCompetitionStatus } = require('../domain/competitions');
 const { chargeableFee } = require('../domain/fees');
 const {
   ensurePersonCategories,
@@ -167,7 +167,7 @@ router.get('/branding', async (req, res) => {
 router.get('/home', async (req, res) => {
   const [club, open] = await Promise.all([loadClubStatus(), openSession(req.member.id)]);
   const competitions = await Competition.findAll({
-    where: publicCompetitionWhere({ status: ['upcoming', 'open'] }),
+    where: { ...publicCompetitionWhere(), ...notPastCompetitionWhere() },
     order: [['eventDate', 'ASC']],
     limit: 3,
   });
@@ -279,7 +279,7 @@ router.post('/competitions/:id/register', async (req, res) => {
     include: competitionIncludes,
   });
   if (haltIfNotPublic(competition, res)) return;
-  if (competition.status === 'past') {
+  if (resolveCompetitionStatus(competition) === 'past') {
     return res.status(400).json({ message: 'Бүртгэл хаагдсан.' });
   }
   const requiredPermission = matchPermissionForCompetition(competition);

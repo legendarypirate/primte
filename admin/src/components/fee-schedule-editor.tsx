@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { IconActionButton } from "@/components/icon-action-button";
+import { DateTimePicker } from "@/components/date-time-picker";
 import { tugrik } from "@/lib/api";
+import { clubDateTimeInput } from "@/lib/club-time";
 import { cn } from "@/lib/utils";
 
 export type FeeAudiences = {
@@ -69,11 +71,7 @@ function toNum(value: unknown, fallback = 0) {
 }
 
 function toLocalInput(value?: string | null) {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return String(value).slice(0, 16);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return clubDateTimeInput(value);
 }
 
 function parseWindow(row: Partial<FeeWindow> | Record<string, unknown>, index: number): FeeWindow {
@@ -273,10 +271,9 @@ export function FeeScheduleEditor({
               </div>
               <div className="space-y-1">
                 <Label>{isLastOpen ? "Хүртэл (хоосон = бүртгэл хаагдах)" : "Хүртэл"}</Label>
-                <Input
-                  type="datetime-local"
+                <DateTimePicker
                   value={row.until}
-                  onChange={(e) => patchWindow(index, { until: e.target.value })}
+                  onChange={(until) => patchWindow(index, { until })}
                 />
               </div>
             </div>

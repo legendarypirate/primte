@@ -38,6 +38,7 @@ const {
   normalizeClubHours,
   normalizeClubDates,
   normalizeDateKey,
+  parseClubDateTime,
 } = require("../domain/club");
 const { attendanceHours, GATE_PREFIX } = require("../domain/attendance");
 const {
@@ -74,7 +75,7 @@ const { randomUUID } = require("crypto");
 const { toDelta, isNonMemberType } = require("../domain/membership");
 const { normalizeMemberTypeIds } = require("../domain/notices");
 const { toDateOnly, membershipDates } = require("../domain/dates");
-const { competitionLookupInclude } = require("../domain/competitions");
+const { competitionLookupInclude, resolveCompetitionStatus } = require("../domain/competitions");
 const { sanitizeFeeSchedule } = require("../domain/fees");
 const {
   applyPersonCategoryFields,
@@ -255,6 +256,10 @@ const COMPETITION_DATE_FIELDS = [
   "registrationOpenAt",
   "registrationCloseAt",
 ];
+const COMPETITION_DATETIME_FIELDS = new Set([
+  "registrationOpenAt",
+  "registrationCloseAt",
+]);
 
 function stageNameOf(stages, number) {
   const stage = (stages || []).find(
@@ -360,6 +365,10 @@ function sanitizeCompetitionInput(body) {
       out[key] = null;
       continue;
     }
+    if (COMPETITION_DATETIME_FIELDS.has(key)) {
+      out[key] = parseClubDateTime(value);
+      continue;
+    }
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) out[key] = null;
   }
@@ -396,6 +405,7 @@ function sanitizeCompetitionInput(body) {
     out.squads = sanitizeSquads(out.squads, out.stages);
     out.schedule = scheduleFromSquads(out.squads, out.stages || []);
   }
+  out.status = resolveCompetitionStatus(out);
   return out;
 }
 
@@ -1477,7 +1487,6 @@ router.post(
       ),
     );
     data.published = false;
-    if (!data.status) data.status = "upcoming";
     const competition = await Competition.create(data);
     res
       .status(201)

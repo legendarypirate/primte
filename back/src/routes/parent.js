@@ -21,7 +21,7 @@ const {
 const { requireParent } = require('../middleware/auth');
 const { loadClubStatus } = require('../services/clubStatus');
 const { filterNoticesForAudience } = require('../domain/notices');
-const { publicCompetitionWhere, haltIfNotPublic, competitionLookupInclude, findCompetitionByRef } = require('../domain/competitions');
+const { publicCompetitionWhere, notPastCompetitionWhere, haltIfNotPublic, competitionLookupInclude, findCompetitionByRef } = require('../domain/competitions');
 const competitionIncludes = competitionLookupInclude({ MatchType, CompetitionLevel });
 const { listPointHistory } = require('../services/pointLedger');
 const { matchPermissionForCompetition } = require('../rbac/catalog');
@@ -104,7 +104,7 @@ async function serializeParentCompetition(competition, req, children, extra = {}
 async function listParentCompetitions(req, { eligibleOnly = false } = {}) {
   const children = await loadParentChildren(req.parent.id);
   const competitions = await Competition.findAll({
-    where: publicCompetitionWhere({ status: ['upcoming', 'open'] }),
+    where: { ...publicCompetitionWhere(), ...notPastCompetitionWhere() },
     include: competitionIncludes,
     order: [['eventDate', 'ASC']],
   });
