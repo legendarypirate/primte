@@ -15,7 +15,19 @@ import { FormDrawer } from "@/components/form-drawer";
 
 type Level = { id: string; name: string; rank: number; sortOrder: number };
 
-const empty = { name: "", rank: "1", sortOrder: "1" };
+const empty = { name: "" };
+
+const ROMANS = ["", "I", "II", "III", "IV", "V"];
+
+function inferRank(name: string, fallback = 1) {
+  const trimmed = name.trim();
+  const numbered = trimmed.match(/(?:level\s*)?([1-5])\b/i);
+  if (numbered) return Number(numbered[1]);
+  const roman = trimmed.match(/(?:level\s*)?(I{1,3}|IV|V)\b/i)?.[1]?.toUpperCase();
+  const fromRoman = ROMANS.indexOf(roman || "");
+  if (fromRoman > 0) return fromRoman;
+  return fallback;
+}
 
 export default function CompetitionLevelsPage() {
   const [items, setItems] = useState<Level[]>([]);
@@ -35,7 +47,7 @@ export default function CompetitionLevelsPage() {
   }, []);
 
   const filtered = useMemo(
-    () => items.filter((item) => matchesQuery(query, [item.name, item.rank])),
+    () => items.filter((item) => matchesQuery(query, [item.name])),
     [items, query]
   );
   const table = useClientTable(filtered, { resetKey: query });
@@ -47,27 +59,25 @@ export default function CompetitionLevelsPage() {
   }
 
   function openCreate() {
-    const next = items.length ? Math.max(...items.map((item) => item.sortOrder || 0)) + 1 : 1;
     setEditing(null);
-    setForm({ name: "", rank: "1", sortOrder: String(next) });
+    setForm(empty);
     setOpen(true);
   }
 
   function openEdit(item: Level) {
     setEditing(item.id);
-    setForm({
-      name: item.name,
-      rank: String(item.rank ?? 1),
-      sortOrder: String(item.sortOrder ?? 0),
-    });
+    setForm({ name: item.name });
     setOpen(true);
   }
 
   function payload() {
+    const name = form.name.trim();
+    const editingItem = editing ? items.find((item) => item.id === editing) : undefined;
+    const nextOrder = items.length ? Math.max(...items.map((item) => item.sortOrder || 0)) + 1 : 1;
     return {
-      name: form.name.trim(),
-      rank: Number(form.rank) || 1,
-      sortOrder: Number(form.sortOrder) || 0,
+      name,
+      rank: inferRank(name, editingItem?.rank ?? 1),
+      sortOrder: editingItem?.sortOrder ?? nextOrder,
     };
   }
 
@@ -119,8 +129,6 @@ export default function CompetitionLevelsPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Нэр</TableHead>
-              <TableHead>Дугаар</TableHead>
-              <TableHead>Дараалал</TableHead>
               <TableHead></TableHead>
             </TableRow>
           </TableHeader>
@@ -128,8 +136,6 @@ export default function CompetitionLevelsPage() {
             {table.visible.map((item) => (
               <TableRow key={item.id}>
                 <TableCell>{item.name}</TableCell>
-                <TableCell>{item.rank}</TableCell>
-                <TableCell>{item.sortOrder}</TableCell>
                 <TableCell>
                   <ActionCell>
                     <IconActionButton action="edit" onClick={() => openEdit(item)} />
@@ -145,7 +151,7 @@ export default function CompetitionLevelsPage() {
                 </TableCell>
               </TableRow>
             ))}
-            {table.visible.length === 0 && <TableEmpty colSpan={4}>Түвшин алга.</TableEmpty>}
+            {table.visible.length === 0 && <TableEmpty colSpan={2}>Түвшин алга.</TableEmpty>}
           </TableBody>
         </Table>
       </DataTable>
@@ -166,14 +172,6 @@ export default function CompetitionLevelsPage() {
         <div className="space-y-1">
           <Label>Нэр</Label>
           <Input autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Level II" />
-        </div>
-        <div className="space-y-1">
-          <Label>Дугаар (1–5)</Label>
-          <Input type="number" min={1} max={5} value={form.rank} onChange={(e) => setForm({ ...form, rank: e.target.value })} />
-        </div>
-        <div className="space-y-1">
-          <Label>Дараалал</Label>
-          <Input type="number" value={form.sortOrder} onChange={(e) => setForm({ ...form, sortOrder: e.target.value })} />
         </div>
       </FormDrawer>
     </Shell>
