@@ -11,7 +11,9 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { can } from "@/lib/auth";
-import { DataTable, TableEmpty, matchesQuery, useClientTable } from "@/components/data-table";
+import { DataTable, FilterField, TableEmpty, matchesQuery, useClientTable } from "@/components/data-table";
+import { DatePicker } from "@/components/date-picker";
+import { FieldSelect } from "@/components/field-select";
 import { FormDrawer } from "@/components/form-drawer";
 
 type Row = {
@@ -23,7 +25,7 @@ type Row = {
   note?: string;
   title?: string;
   memberId?: string;
-  Member?: { id?: string; name: string; memberCode: string };
+  Member?: { id?: string; name: string; firstName?: string; lastName?: string; memberCode: string };
 };
 
 function when(value?: string | null) {
@@ -100,24 +102,34 @@ export default function AttendancePage() {
   const [checkingOutId, setCheckingOutId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
+  const [presentOnly, setPresentOnly] = useState(false);
+  const [date, setDate] = useState("");
   const canMarkLeft = can("attendance.scan");
 
   const loadRows = useCallback(async () => {
-    const rows = (await api<{ attendance: Row[] }>("/api/admin/attendance")).attendance;
+    const params = new URLSearchParams();
+    if (presentOnly) params.set("present", "1");
+    if (date) params.set("date", date);
+    const qs = params.toString();
+    const rows = (await api<{ attendance: Row[] }>(`/api/admin/attendance${qs ? `?${qs}` : ""}`)).attendance;
     setItems(rows);
     const present = new Set(rows.filter((r) => r.present).map((r) => r.id));
     setSelectedIds((current) => current.filter((id) => present.has(id)));
-  }, []);
+  }, [presentOnly, date]);
 
   useEffect(() => {
     loadRows().catch((e) => toast.error(e.message));
   }, [loadRows]);
 
   const filtered = useMemo(
-    () => items.filter((r) => matchesQuery(query, [r.Member?.name, r.Member?.memberCode, r.note, r.title])),
+    () =>
+      items.filter((r) =>
+        matchesQuery(query, [r.Member?.name, r.Member?.firstName, r.Member?.lastName, r.Member?.memberCode])
+      ),
     [items, query]
   );
-  const table = useClientTable(filtered, { resetKey: query });
+  const table = useClientTable(filtered, { resetKey: `${query}|${presentOnly}|${date}` });
+  const hasFilters = presentOnly || Boolean(date) || Boolean(query.trim());
   const hasLiveTimer = useMemo(() => items.some((r) => r.present), [items]);
   const now = useNow(hasLiveTimer);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -236,7 +248,7 @@ export default function AttendancePage() {
       <DataTable
         search={query}
         onSearchChange={setQuery}
-        searchPlaceholder="Гишүүн, ID..."
+        searchPlaceholder="Гишүүний нэрээр хайх..."
         unit="ирц"
         total={table.total}
         page={table.page}
@@ -244,6 +256,25 @@ export default function AttendancePage() {
         onPageChange={table.setPage}
         pageSize={table.pageSize}
         onPageSizeChange={table.setPageSize}
+        hasActiveFilters={hasFilters}
+        onClear={() => {
+          setQuery("");
+          setPresentOnly(false);
+          setDate("");
+        }}
+        filters={
+          <>
+            <FilterField label="Төлөв" className="w-56">
+              <FieldSelect value={presentOnly ? "present" : ""} onChange={(value) => setPresentOnly(value === "present")}>
+                <option value="">Бүгд</option>
+                <option value="present">Яг одоо клубт байгаа</option>
+              </FieldSelect>
+            </FilterField>
+            <FilterField label="Огноо" className="w-44">
+              <DatePicker value={date} onChange={setDate} placeholder="Бүх өдөр" />
+            </FilterField>
+          </>
+        }
       >
         <Table>
           <TableHeader>

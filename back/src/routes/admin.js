@@ -37,6 +37,7 @@ const {
   clubDateKey,
   normalizeClubHours,
   normalizeClubDates,
+  normalizeDateKey,
 } = require("../domain/club");
 const { attendanceHours, GATE_PREFIX } = require("../domain/attendance");
 const {
@@ -1791,11 +1792,37 @@ router.get(
 router.get(
   "/attendance",
   requirePermission("attendance.view"),
-  async (_req, res) => {
+  async (req, res) => {
+    const presentOnly =
+      req.query.present === "1" || req.query.present === "true";
+    const date = normalizeDateKey(req.query.date);
+    const q = String(req.query.q || "").trim();
+    const where = {};
+    if (presentOnly) where.checkOutAt = null;
+    if (date) {
+      const start = new Date(`${date}T00:00:00+08:00`);
+      const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+      where.createdAt = { [Op.gte]: start, [Op.lt]: end };
+    }
+    const memberWhere = q
+      ? {
+          [Op.or]: [
+            { name: { [Op.iLike]: `%${q}%` } },
+            { firstName: { [Op.iLike]: `%${q}%` } },
+            { lastName: { [Op.iLike]: `%${q}%` } },
+            { memberCode: { [Op.iLike]: `%${q}%` } },
+          ],
+        }
+      : undefined;
     const attendance = await Attendance.findAll({
-      include: [Member],
+      where,
+      include: [
+        memberWhere
+          ? { model: Member, where: memberWhere, required: true }
+          : { model: Member },
+      ],
       order: [["createdAt", "DESC"]],
-      limit: 200,
+      limit: 500,
     });
     res.json({
       attendance: attendance.map((row) => {
