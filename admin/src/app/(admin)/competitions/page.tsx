@@ -17,6 +17,10 @@ import { FieldSelect } from "@/components/field-select";
 import { FormDrawer } from "@/components/form-drawer";
 import { DatePicker } from "@/components/date-picker";
 
+type MatchType = { id: string; name: string };
+
+type CompetitionLevel = { id: string; name: string; rank?: number; sortOrder?: number };
+
 type Competition = {
   id: string;
   title: string;
@@ -29,19 +33,38 @@ type Competition = {
   published?: boolean;
   joined?: number;
   level?: string;
+  competitionLevelId?: string;
+  competitionLevel?: CompetitionLevel | null;
+  matchTypeId?: string;
+  matchTypeIds?: string[];
+  matchTypes?: MatchType[];
   stageCount?: number;
 };
 
-type CompetitionLevel = { id: string; name: string };
-
 const empty = { title: "", eventDate: "", location: "", capacity: 50, fee: 250000, competitionLevelId: "" };
+
+function competitionHasMatchType(c: Competition, matchTypeId: string) {
+  if (!matchTypeId) return true;
+  if (c.matchTypeIds?.includes(matchTypeId)) return true;
+  if (c.matchTypeId === matchTypeId) return true;
+  return Boolean(c.matchTypes?.some((type) => type.id === matchTypeId));
+}
+
+function competitionTypeLabel(c: Competition) {
+  const names = (c.matchTypes || []).map((type) => type.name).filter(Boolean);
+  if (names.length) return names.join(" · ");
+  return c.subtitle || "";
+}
 
 export default function CompetitionsPage() {
   const router = useRouter();
   const [items, setItems] = useState<Competition[]>([]);
   const [levels, setLevels] = useState<CompetitionLevel[]>([]);
+  const [matchTypes, setMatchTypes] = useState<MatchType[]>([]);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
+  const [matchTypeId, setMatchTypeId] = useState("");
+  const [levelId, setLevelId] = useState("");
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(empty);
   const [saving, setSaving] = useState(false);
@@ -52,10 +75,39 @@ export default function CompetitionsPage() {
   }
   useEffect(() => { load().catch((e) => toast.error(e.message)); }, []);
   useEffect(() => {
-    api<{ competitionLevels?: CompetitionLevel[] }>("/api/admin/lookups")
-      .then((data) => setLevels(data.competitionLevels || []))
+    api<{ competitionLevels?: CompetitionLevel[]; matchTypes?: MatchType[] }>("/api/admin/lookups")
+      .then((data) => {
+        setLevels(data.competitionLevels || []);
+        setMatchTypes(data.matchTypes || []);
+      })
       .catch(() => {});
   }, []);
+
+  const usedLevels = useMemo(() => {
+    const byId = new Map(levels.map((level) => [level.id, level]));
+    const seen = new Map<string, CompetitionLevel>();
+    for (const c of items) {
+      const id = c.competitionLevelId || c.competitionLevel?.id;
+      const name = c.competitionLevel?.name || c.level;
+      if (!id && !name) continue;
+      const key = id || name!;
+      if (seen.has(key)) continue;
+      const fromLookup = id ? byId.get(id) : undefined;
+      seen.set(key, {
+        id: key,
+        name: fromLookup?.name || name || key,
+        rank: fromLookup?.rank ?? c.competitionLevel?.rank,
+        sortOrder: fromLookup?.sortOrder ?? c.competitionLevel?.sortOrder,
+      });
+    }
+    return [...seen.values()].sort(
+      (a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99) || (a.rank ?? 99) - (b.rank ?? 99) || a.name.localeCompare(b.name)
+    );
+  }, [items, levels]);
+
+  useEffect(() => {
+    if (levelId && !usedLevels.some((level) => level.id === levelId)) setLevelId("");
+  }, [levelId, usedLevels]);
 
   const filtered = useMemo(
     () =>
@@ -65,12 +117,23 @@ export default function CompetitionsPage() {
             status === "draft" ? c.published === false
             : status === "published" ? c.published !== false
             : !status || c.status === status;
-          return visibility && matchesQuery(query, [c.title, c.subtitle, c.location, c.status, c.eventDate]);
+          const levelMatch =
+            !levelId
+            || c.competitionLevelId === levelId
+            || c.competitionLevel?.id === levelId
+            || c.level === levelId;
+          return (
+            visibility
+            && competitionHasMatchType(c, matchTypeId)
+            && levelMatch
+            && matchesQuery(query, [c.title, c.subtitle, competitionTypeLabel(c), c.level, c.location, c.status, c.eventDate])
+          );
         }
       ),
-    [items, query, status]
+    [items, query, status, matchTypeId, levelId]
   );
-  const table = useClientTable(filtered, { resetKey: `${query}|${status}` });
+  const table = useClientTable(filtered, { resetKey: `${query}|${status}|${matchTypeId}|${levelId}` });
+  const hasFilters = Boolean(status || matchTypeId || levelId || query.trim());
 
   function close() {
     setOpen(false);
@@ -114,28 +177,54 @@ export default function CompetitionsPage() {
         onPageChange={table.setPage}
         pageSize={table.pageSize}
         onPageSizeChange={table.setPageSize}
-        hasActiveFilters={Boolean(status || query.trim())}
+        hasActiveFilters={hasFilters}
         onClear={() => {
           setStatus("");
+          setMatchTypeId("");
+          setLevelId("");
           setQuery("");
         }}
         filters={
-          <FilterField label="Төлөв" className="w-36">
-            <FieldSelect value={status} onChange={setStatus}>
-              <option value="">Бүх төлөв</option>
-              <option value="draft">Ноорог</option>
-              <option value="published">Нийтэлсэн</option>
-              <option value="upcoming">upcoming</option>
-              <option value="open">open</option>
-              <option value="past">past</option>
-            </FieldSelect>
-          </FilterField>
+          <>
+            <FilterField label="Төлөв" className="w-36">
+              <FieldSelect value={status} onChange={setStatus}>
+                <option value="">Бүх төлөв</option>
+                <option value="draft">Ноорог</option>
+                <option value="published">Нийтэлсэн</option>
+                <option value="upcoming">upcoming</option>
+                <option value="open">open</option>
+                <option value="past">past</option>
+              </FieldSelect>
+            </FilterField>
+            {matchTypes.length > 0 && (
+              <FilterField label="Төрөл" className="w-44">
+                <FieldSelect value={matchTypeId} onChange={setMatchTypeId}>
+                  <option value="">Бүх төрөл</option>
+                  {matchTypes.map((type) => (
+                    <option key={type.id} value={type.id}>{type.name}</option>
+                  ))}
+                </FieldSelect>
+              </FilterField>
+            )}
+            {usedLevels.length > 0 && (
+              <FilterField label="Түвшин" className="w-36">
+                <FieldSelect value={levelId} onChange={setLevelId}>
+                  <option value="">Бүх түвшин</option>
+                  {usedLevels.map((level) => (
+                    <option key={level.id} value={level.id}>{level.name}</option>
+                  ))}
+                </FieldSelect>
+              </FilterField>
+            )}
+          </>
         }
       >
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead>Нэр</TableHead>
+              <TableHead>Төрөл</TableHead>
+              <TableHead>Түвшин</TableHead>
               <TableHead>Огноо</TableHead>
               <TableHead>Хураамж</TableHead>
               <TableHead>Оролцогч</TableHead>
@@ -148,8 +237,9 @@ export default function CompetitionsPage() {
               <TableRow key={c.id}>
                 <TableCell>
                   <div className="font-medium">{c.title}</div>
-                  {c.subtitle && <div className="text-xs text-muted-foreground">{c.subtitle}</div>}
                 </TableCell>
+                <TableCell>{competitionTypeLabel(c) || "—"}</TableCell>
+                <TableCell>{c.level || "—"}</TableCell>
                 <TableCell>{String(c.eventDate || "").slice(0, 10)}</TableCell>
                 <TableCell>{tugrik(c.fee)}</TableCell>
                 <TableCell>{c.joined || 0}/{c.capacity}</TableCell>
@@ -197,7 +287,7 @@ export default function CompetitionsPage() {
                 </TableCell>
               </TableRow>
             ))}
-            {table.visible.length === 0 && <TableEmpty colSpan={6}>Тэмцээн алга.</TableEmpty>}
+            {table.visible.length === 0 && <TableEmpty colSpan={8}>Тэмцээн алга.</TableEmpty>}
           </TableBody>
         </Table>
       </DataTable>
