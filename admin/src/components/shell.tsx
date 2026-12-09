@@ -12,6 +12,7 @@ import {
   Bell,
   Receipt,
   Wallet,
+  Banknote,
   QrCode,
   Settings,
   LogOut,
@@ -74,6 +75,7 @@ const navGroups: NavGroup[] = [
     items: [
       { href: "/products", label: "Бараа", icon: ShoppingBag, permission: "products.view" },
       { href: "/orders", label: "Захиалга", icon: Receipt, permission: "orders.view" },
+      { href: "/payments", label: "Төлбөр", icon: Banknote, permission: "orders.view" },
       { href: "/transactions", label: "Гүйлгээ", icon: Wallet, permission: "transactions.view" },
     ],
   },

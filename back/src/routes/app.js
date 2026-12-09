@@ -11,6 +11,7 @@ const {
   Transaction,
   Order,
   OrderItem,
+  Payment,
   Registration,
   Division,
   MatchType,
@@ -57,6 +58,14 @@ const {
   formatDate,
   formatTime,
 } = require('../utils/helpers');
+const {
+  createWalletOrder,
+  createMostCheckout,
+  syncMostPayment,
+  cancelPendingOrder,
+  loadOrderBundle,
+  serializeOrder,
+} = require('../services/orderCheckout');
 
 async function loadCompetitionDivisions(competition) {
   const ids = competition.divisionIds || [];
@@ -681,63 +690,71 @@ router.post('/wallet/topup', async (req, res) => {
   res.json({ balance: req.member.walletBalance, member: serializeMember(req.member, req) });
 });
 
+router.get('/orders', async (req, res) => {
+  const orders = await Order.findAll({
+    where: { memberId: req.member.id },
+    include: [
+      { model: OrderItem, as: 'items', include: [Product] },
+      Payment,
+    ],
+    order: [['createdAt', 'DESC']],
+  });
+  res.json({ orders: orders.map((order) => serializeOrder(order, req, { member: req.member })) });
+});
+
+router.post('/orders/qr', async (req, res) => {
+  try {
+    const result = await createMostCheckout(req.member, req.body?.items);
+    res.json({
+      ok: true,
+      order: serializeOrder(result.order, req, { member: req.member, payment: result.payment }),
+    });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ message: err.message || 'QR үүсгэж чадсангүй.' });
+  }
+});
+
+router.get('/orders/:id', async (req, res) => {
+  const order = await loadOrderBundle(req.params.id, req.member.id);
+  if (!order) return res.status(404).json({ message: 'Захиалга олдсонгүй.' });
+  res.json({ order: serializeOrder(order, req, { member: req.member }) });
+});
+
+router.get('/orders/:id/payment', async (req, res) => {
+  try {
+    const order = await loadOrderBundle(req.params.id, req.member.id);
+    if (!order) return res.status(404).json({ message: 'Захиалга олдсонгүй.' });
+    let current = order;
+    if (order.paymentMethod === 'most' && order.status === 'pending' && order.Payment) {
+      current = (await syncMostPayment(order.Payment, { memberId: req.member.id })) || order;
+    }
+    res.json({ order: serializeOrder(current, req, { member: req.member }) });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ message: err.message || 'Төлбөр шалгаж чадсангүй.' });
+  }
+});
+
+router.post('/orders/:id/cancel', async (req, res) => {
+  const order = await loadOrderBundle(req.params.id, req.member.id);
+  if (!order) return res.status(404).json({ message: 'Захиалга олдсонгүй.' });
+  if (order.status !== 'pending') {
+    return res.status(400).json({ message: 'Зөвхөн хүлээгдэж буй захиалгыг цуцална.' });
+  }
+  const cancelled = await cancelPendingOrder(order);
+  res.json({ ok: true, order: serializeOrder(cancelled, req, { member: req.member }) });
+});
+
 router.post('/orders', async (req, res) => {
-  const items = Array.isArray(req.body?.items) ? req.body.items : [];
-  if (!items.length) return res.status(400).json({ message: 'Сагс хоосон.' });
-  const products = await Product.findAll({
-    where: { id: items.map((i) => i.productId) },
-  });
-  const map = Object.fromEntries(products.map((p) => [p.id, p]));
-  let total = 0;
-  const prepared = [];
-  for (const item of items) {
-    const product = map[item.productId];
-    if (!product) {
-      return res.status(400).json({ message: 'Бүтээгдэхүүн боломжгүй.' });
-    }
-    const qty = Math.max(1, Math.round(Number(item.quantity || 1)));
-    const stock = Math.max(0, Number(product.stock) || 0);
-    if (stock < qty) {
-      return res.status(400).json({
-        message: stock <= 0 ? `${product.name} дууссан.` : `${product.name} үлдэгдэл хүрэлцэхгүй.`,
-      });
-    }
-    total += product.price * qty;
-    prepared.push({ product, qty });
+  try {
+    const result = await createWalletOrder(req.member, req.body?.items);
+    res.json({
+      ok: true,
+      order: serializeOrder(result.order, req, { member: req.member }),
+      member: serializeMember(req.member, req),
+    });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ message: err.message || 'Захиалга амжилтгүй.' });
   }
-  if (req.member.walletBalance < total) {
-    return res.status(400).json({ message: 'Үлдэгдэл хүрэлцэхгүй.' });
-  }
-  let order;
-  await sequelize.transaction(async (t) => {
-    order = await Order.create({ memberId: req.member.id, total, status: 'paid' }, { transaction: t });
-    for (const row of prepared) {
-      await OrderItem.create(
-        {
-          orderId: order.id,
-          productId: row.product.id,
-          name: row.product.name,
-          price: row.product.price,
-          quantity: row.qty,
-        },
-        { transaction: t }
-      );
-      await Transaction.create(
-        {
-          memberId: req.member.id,
-          title: row.product.name,
-          amount: -(row.product.price * row.qty),
-          kind: 'purchase',
-        },
-        { transaction: t }
-      );
-      const nextStock = Math.max(0, Number(row.product.stock || 0) - row.qty);
-      await row.product.update({ stock: nextStock, inStock: nextStock > 0 }, { transaction: t });
-    }
-    await req.member.decrement('walletBalance', { by: total, transaction: t });
-  });
-  await req.member.reload();
-  res.json({ ok: true, order, member: serializeMember(req.member, req) });
 });
 
 router.get('/notices', async (req, res) => {

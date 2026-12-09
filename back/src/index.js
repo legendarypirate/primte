@@ -40,6 +40,16 @@ app.use((err, _req, res, _next) => {
 
 const port = Number(process.env.PORT || 3151);
 
+async function toVarchar(table, column) {
+  try {
+    await sequelize.query(
+      `ALTER TABLE "${table}" ALTER COLUMN "${column}" TYPE VARCHAR(32) USING "${column}"::text`
+    );
+  } catch {
+    // already varchar or table missing
+  }
+}
+
 sequelize
   .authenticate()
   .then(async () => {
@@ -47,6 +57,14 @@ sequelize
       await sequelize.query('ALTER TABLE roles ALTER COLUMN kind TYPE VARCHAR(32) USING kind::text');
     } catch {
       // first boot or already varchar
+    }
+    await toVarchar('orders', 'status');
+    await toVarchar('payments', 'method');
+    await toVarchar('payments', 'status');
+    try {
+      await sequelize.query('ALTER TABLE "payments" ALTER COLUMN "parent_id" DROP NOT NULL');
+    } catch {
+      // already nullable or table missing
     }
     return sequelize.sync({ alter: true });
   })
@@ -85,6 +103,7 @@ sequelize
     attachRealtime(server);
     server.listen(port, () => {
       console.log(`PRIME API running on http://localhost:${port}`);
+      require('./services/orderCheckout').startMostPaymentPoller();
     });
   })
   .catch((err) => {

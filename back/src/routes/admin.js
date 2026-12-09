@@ -15,6 +15,7 @@ const {
   Transaction,
   Order,
   OrderItem,
+  Payment,
   Registration,
   Attendance,
   Setting,
@@ -61,6 +62,11 @@ const {
   serializeTraining,
   serializeNotice,
 } = require("../utils/helpers");
+const {
+  serializeOrder,
+  serializePayment,
+  syncMostPayment,
+} = require("../services/orderCheckout");
 const {
   uniqueSlug,
   assertValidParent,
@@ -886,7 +892,8 @@ router.get(
         }),
         Order.findAll({
           where: { memberId: member.id },
-          include: [{ model: OrderItem, as: "items" }],
+          include: [{ model: OrderItem, as: "items" }, Payment],
+          order: [["createdAt", "DESC"]],
         }),
         Registration.findAll({
           where: { memberId: member.id },
@@ -903,7 +910,7 @@ router.get(
     res.json({
       member: serializeMember(member, req, { matchTypes }),
       transactions,
-      orders,
+      orders: orders.map((order) => serializeOrder(order, req)),
       registrations,
       attendance,
       points,
@@ -1766,13 +1773,60 @@ router.delete(
   },
 );
 
-router.get("/orders", requirePermission("orders.view"), async (_req, res) => {
+router.get("/orders", requirePermission("orders.view"), async (req, res) => {
   const orders = await Order.findAll({
-    include: [{ model: Member }, { model: OrderItem, as: "items" }],
+    include: [
+      { model: Member },
+      { model: OrderItem, as: "items", include: [Product] },
+      Payment,
+    ],
     order: [["createdAt", "DESC"]],
   });
-  res.json({ orders });
+  res.json({ orders: orders.map((order) => serializeOrder(order, req)) });
 });
+
+router.get("/payments", requirePermission("orders.view"), async (req, res) => {
+  const payments = await Payment.findAll({
+    include: [
+      Member,
+      { model: Order, include: [{ model: OrderItem, as: "items" }] },
+    ],
+    order: [["createdAt", "DESC"]],
+    limit: Number(req.query.limit || 200),
+  });
+  res.json({
+    payments: payments.map((payment) => ({
+      ...serializePayment(payment),
+      memberName: payment.Member?.name || "",
+      memberCode: payment.Member?.memberCode || "",
+      orderStatus: payment.Order?.status || null,
+      orderTotal: payment.Order?.total ?? payment.amount,
+      items: (payment.Order?.items || []).map((item) => `${item.name} ×${item.quantity}`).join(", "),
+    })),
+  });
+});
+
+router.post(
+  "/payments/:id/check",
+  requirePermission("orders.manage"),
+  async (req, res) => {
+    const payment = await Payment.findByPk(req.params.id, { include: [Order] });
+    if (!payment) return res.status(404).json({ message: "Төлбөр олдсонгүй." });
+    if (payment.method !== "most") {
+      return res.status(400).json({ message: "Зөвхөн MOST төлбөрийг шалгана." });
+    }
+    try {
+      const order = await syncMostPayment(payment);
+      res.json({
+        ok: true,
+        payment: serializePayment(order?.Payment || payment),
+        order: order ? serializeOrder(order, req) : null,
+      });
+    } catch (err) {
+      res.status(err.statusCode || 500).json({ message: err.message || "Төлбөр шалгаж чадсангүй." });
+    }
+  },
+);
 
 router.put(
   "/orders/:id",

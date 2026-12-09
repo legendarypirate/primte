@@ -109,6 +109,9 @@ MemberPointEvent.belongsTo(Member, { foreignKey: 'memberId' });
 Parent.hasMany(Payment, { foreignKey: 'parentId' });
 Payment.belongsTo(Parent, { foreignKey: 'parentId' });
 Payment.belongsTo(Member, { foreignKey: 'memberId' });
+Member.hasMany(Payment, { foreignKey: 'memberId' });
+Order.hasOne(Payment, { foreignKey: 'orderId' });
+Payment.belongsTo(Order, { foreignKey: 'orderId' });
 
 Match.belongsTo(ScoringProfile, { foreignKey: 'scoringProfileId', targetKey: 'id' });
 Match.hasMany(MatchDivision, { foreignKey: 'matchId' });
