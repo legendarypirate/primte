@@ -124,7 +124,7 @@ async function writeOrderItems(order, lines, { debitWallet, memberId, titleSuffi
 }
 
 async function restoreStock(order, t) {
-  const items = order.items || (await OrderItem.findAll({ where: { orderId: order.id }, transaction: t }));
+  const items = await OrderItem.findAll({ where: { orderId: order.id }, transaction: t });
   for (const item of items) {
     if (!item.productId) continue;
     const product = await Product.findByPk(item.productId, { transaction: t, lock: t.LOCK.UPDATE });
@@ -183,7 +183,6 @@ async function cancelPendingOrder(order, { skipMostCancel = false } = {}) {
     const locked = await Order.findByPk(order.id, {
       transaction: t,
       lock: t.LOCK.UPDATE,
-      include: [{ model: OrderItem, as: 'items' }],
     });
     if (!locked || locked.status !== 'pending') return;
     await restoreStock(locked, t);
@@ -337,10 +336,14 @@ async function createMostCheckout(member, rawItems) {
       qpayAccountId: qr.qpayAccountId,
     });
   } catch (err) {
-    await cancelPendingOrder(
-      await loadOrderBundle(order.id, member.id),
-      { skipMostCancel: true }
-    );
+    try {
+      await cancelPendingOrder(
+        await loadOrderBundle(order.id, member.id),
+        { skipMostCancel: true }
+      );
+    } catch (rollbackErr) {
+      console.warn('MOST checkout rollback failed', rollbackErr.message);
+    }
     throw err;
   }
 
