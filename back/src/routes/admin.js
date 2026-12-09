@@ -66,6 +66,7 @@ const {
   serializeOrder,
   serializePayment,
   syncMostPayment,
+  refreshPendingPayments,
 } = require("../services/orderCheckout");
 const {
   uniqueSlug,
@@ -1774,6 +1775,7 @@ router.delete(
 );
 
 router.get("/orders", requirePermission("orders.view"), async (req, res) => {
+  await refreshPendingPayments();
   const orders = await Order.findAll({
     include: [
       { model: Member },
@@ -1786,6 +1788,7 @@ router.get("/orders", requirePermission("orders.view"), async (req, res) => {
 });
 
 router.get("/payments", requirePermission("orders.view"), async (req, res) => {
+  await refreshPendingPayments();
   const payments = await Payment.findAll({
     include: [
       Member,

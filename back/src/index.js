@@ -103,7 +103,6 @@ sequelize
     attachRealtime(server);
     server.listen(port, () => {
       console.log(`PRIME API running on http://localhost:${port}`);
-      require('./services/orderCheckout').startMostPaymentPoller();
     });
   })
   .catch((err) => {

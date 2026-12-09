@@ -61,7 +61,8 @@ const {
 const {
   createWalletOrder,
   createMostCheckout,
-  syncMostPayment,
+  confirmMostCallback,
+  refreshMemberPendingOrders,
   cancelPendingOrder,
   loadOrderBundle,
   serializeOrder,
@@ -691,6 +692,7 @@ router.post('/wallet/topup', async (req, res) => {
 });
 
 router.get('/orders', async (req, res) => {
+  await refreshMemberPendingOrders(req.member.id);
   const orders = await Order.findAll({
     where: { memberId: req.member.id },
     include: [
@@ -720,19 +722,18 @@ router.get('/orders/:id', async (req, res) => {
   res.json({ order: serializeOrder(order, req, { member: req.member }) });
 });
 
-router.get('/orders/:id/payment', async (req, res) => {
+async function handleMostCallback(req, res) {
   try {
-    const order = await loadOrderBundle(req.params.id, req.member.id);
-    if (!order) return res.status(404).json({ message: 'Захиалга олдсонгүй.' });
-    let current = order;
-    if (order.paymentMethod === 'most' && order.status === 'pending' && order.Payment) {
-      current = (await syncMostPayment(order.Payment, { memberId: req.member.id })) || order;
-    }
+    const current = await confirmMostCallback(req.params.id, req.member.id);
+    if (!current) return res.status(404).json({ message: 'Захиалга олдсонгүй.' });
     res.json({ order: serializeOrder(current, req, { member: req.member }) });
   } catch (err) {
     res.status(err.statusCode || 500).json({ message: err.message || 'Төлбөр шалгаж чадсангүй.' });
   }
-});
+}
+
+router.get('/orders/:id/payment', handleMostCallback);
+router.post('/orders/:id/callback', handleMostCallback);
 
 router.post('/orders/:id/cancel', async (req, res) => {
   const order = await loadOrderBundle(req.params.id, req.member.id);

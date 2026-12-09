@@ -1,10 +1,8 @@
-const { Op } = require('sequelize');
 const { sequelize, Product, Order, OrderItem, Payment, Transaction, Member } = require('../models');
 const { formatDate, formatTime, publicUrl } = require('../utils/helpers');
 const most = require('./mostMoney');
 
 const EXPIRE_MS = 30 * 60 * 1000;
-const POLL_MS = 15 * 1000;
 
 function paymentMethodLabel(method) {
   if (method === 'most') return 'MOST QR';
@@ -240,8 +238,12 @@ async function fulfillMostOrder(order, payment, mostItem) {
 
 async function syncMostPayment(payment, { memberId } = {}) {
   if (!payment) return null;
-  if (payment.status === 'paid') {
+  if (payment.status === 'paid' || payment.status === 'failed') {
     return loadOrderBundle(payment.orderId, memberId);
+  }
+  const order = payment.Order || (await loadOrderBundle(payment.orderId, memberId));
+  if (order && Date.now() - new Date(order.createdAt).getTime() > EXPIRE_MS) {
+    return cancelPendingOrder(order);
   }
   if (!payment.qrCode) {
     const err = new Error('QR код олдсонгүй.');
@@ -249,11 +251,48 @@ async function syncMostPayment(payment, { memberId } = {}) {
     throw err;
   }
   const checked = await most.checkQr(payment.qrCode);
-  const order = payment.Order || (await loadOrderBundle(payment.orderId, memberId));
   if (checked.paid) {
     return fulfillMostOrder(order, payment, checked.item);
   }
   return order;
+}
+
+async function confirmMostCallback(orderId, memberId) {
+  const order = await loadOrderBundle(orderId, memberId);
+  if (!order) return null;
+  if (order.paymentMethod !== 'most' || !order.Payment) return order;
+  return syncMostPayment(order.Payment, { memberId });
+}
+
+async function refreshMemberPendingOrders(memberId) {
+  const pending = await Order.findAll({
+    where: { memberId, status: 'pending', paymentMethod: 'most' },
+    include: [Payment, { model: OrderItem, as: 'items' }],
+  });
+  for (const order of pending) {
+    if (!order.Payment) continue;
+    try {
+      await syncMostPayment(order.Payment, { memberId });
+    } catch (err) {
+      console.warn('MOST callback check failed', order.id, err.message);
+    }
+  }
+}
+
+async function refreshPendingPayments({ limit = 20 } = {}) {
+  const pending = await Payment.findAll({
+    where: { method: 'most', status: 'pending' },
+    include: [Order],
+    order: [['createdAt', 'ASC']],
+    limit,
+  });
+  for (const payment of pending) {
+    try {
+      await syncMostPayment(payment);
+    } catch (err) {
+      console.warn('MOST callback check failed', payment.id, err.message);
+    }
+  }
 }
 
 async function createMostCheckout(member, rawItems) {
@@ -309,50 +348,6 @@ async function createMostCheckout(member, rawItems) {
   return { order: loaded, payment: loaded.Payment, member };
 }
 
-async function expireStaleMostPayments() {
-  const cutoff = new Date(Date.now() - EXPIRE_MS);
-  const stale = await Order.findAll({
-    where: {
-      status: 'pending',
-      paymentMethod: 'most',
-      createdAt: { [Op.lt]: cutoff },
-    },
-    include: [Payment, { model: OrderItem, as: 'items' }],
-    limit: 20,
-  });
-  for (const order of stale) {
-    await cancelPendingOrder(order);
-  }
-}
-
-async function pollPendingMostPayments() {
-  if (!most.isConfigured()) return;
-  await expireStaleMostPayments();
-  const pending = await Payment.findAll({
-    where: { method: 'most', status: 'pending' },
-    include: [Order],
-    order: [['createdAt', 'ASC']],
-    limit: 20,
-  });
-  for (const payment of pending) {
-    try {
-      await syncMostPayment(payment);
-    } catch (err) {
-      console.warn('MOST poll failed', payment.id, err.message);
-    }
-  }
-}
-
-function startMostPaymentPoller() {
-  if (!most.isConfigured()) {
-    console.warn('MOST payment poller skipped: API key / payee code missing');
-    return;
-  }
-  const tick = () => pollPendingMostPayments().catch((err) => console.warn('MOST poller', err.message));
-  tick();
-  return setInterval(tick, POLL_MS);
-}
-
 module.exports = {
   paymentMethodLabel,
   serializePayment,
@@ -361,9 +356,9 @@ module.exports = {
   createWalletOrder,
   createMostCheckout,
   syncMostPayment,
+  confirmMostCallback,
+  refreshMemberPendingOrders,
+  refreshPendingPayments,
   cancelPendingOrder,
   loadOrderBundle,
-  expireStaleMostPayments,
-  pollPendingMostPayments,
-  startMostPaymentPoller,
 };
