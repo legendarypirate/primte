@@ -1,6 +1,9 @@
+const { Op } = require('sequelize');
 const { sequelize, Product, Order, OrderItem, Payment, Transaction, Member } = require('../models');
 const { formatDate, formatTime, publicUrl } = require('../utils/helpers');
 const most = require('./mostMoney');
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const EXPIRE_MS = 30 * 60 * 1000;
 
@@ -263,6 +266,48 @@ async function confirmMostCallback(orderId, memberId) {
   return syncMostPayment(order.Payment, { memberId });
 }
 
+function notifyLookupValues(parsed) {
+  return [...new Set(
+    [parsed?.billId, parsed?.invoiceId, parsed?.paymentId, parsed?.qrCode]
+      .map((value) => String(value || '').trim())
+      .filter(Boolean)
+  )];
+}
+
+async function findPaymentFromNotify(parsed) {
+  const values = notifyLookupValues(parsed);
+  if (!values.length) return null;
+  const uuids = values.filter((value) => UUID_RE.test(value));
+  const where = {
+    method: 'most',
+    [Op.or]: [
+      ...(uuids.length ? [{ id: uuids }] : []),
+      { invoiceId: values },
+      { referenceId: values },
+      { providerPaymentId: values },
+      { qrCode: values },
+    ],
+  };
+  return Payment.findOne({
+    where,
+    include: [Order],
+    order: [['createdAt', 'DESC']],
+  });
+}
+
+async function applyMostNotify(parsed) {
+  if (!parsed?.success) {
+    return { ok: false, reason: parsed?.retDesc || 'not success' };
+  }
+  const payment = await findPaymentFromNotify(parsed);
+  if (!payment) return { ok: false, reason: 'payment not found' };
+  if (parsed.paymentId && !payment.providerPaymentId) {
+    await payment.update({ providerPaymentId: String(parsed.paymentId) });
+  }
+  const order = await syncMostPayment(payment);
+  return { ok: true, order, payment };
+}
+
 async function refreshMemberPendingOrders(memberId) {
   const pending = await Order.findAll({
     where: { memberId, status: 'pending', paymentMethod: 'most' },
@@ -360,6 +405,7 @@ module.exports = {
   createMostCheckout,
   syncMostPayment,
   confirmMostCallback,
+  applyMostNotify,
   refreshMemberPendingOrders,
   refreshPendingPayments,
   cancelPendingOrder,

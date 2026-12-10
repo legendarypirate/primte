@@ -13,6 +13,8 @@ const uploadRoutes = require('./routes/upload');
 
 const app = express();
 app.use(cors({ origin: true, credentials: true }));
+app.use('/api/most', express.urlencoded({ extended: true }));
+app.use('/api/most', require('./routes/mostCallback'));
 app.use(express.json({ limit: '10mb' }));
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
