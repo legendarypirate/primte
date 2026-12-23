@@ -59,15 +59,23 @@ const navGroups: NavGroup[] = [
     ],
   },
   {
-    id: "events",
-    label: "Тэмцээн & сургалт",
+    id: "competitions",
+    label: "Тэмцээн",
     items: [
       { href: "/competitions", label: "Тэмцээн", icon: Trophy, permission: "competitions.view" },
       { href: "/levels", label: "Түвшин", icon: Medal, permission: "competition_levels.manage", fallback: "competitions.manage" },
-      { href: "/attendance", label: "Ирц", icon: QrCode, permission: "attendance.view" },
-      { href: "/trainings", label: "Сургалт", icon: GraduationCap, permission: "trainings.view" },
       { href: "/match-types", label: "Төрөл, ангилал", icon: Swords, permission: "match_types.manage", fallback: "divisions.manage" },
     ],
+  },
+  {
+    id: "trainings",
+    label: "Сургалт",
+    items: [{ href: "/trainings", label: "Сургалт", icon: GraduationCap, permission: "trainings.view" }],
+  },
+  {
+    id: "preparation",
+    label: "Бэлтгэл",
+    items: [{ href: "/attendance", label: "Ирц", icon: QrCode, permission: "attendance.view" }],
   },
   {
     id: "store",
