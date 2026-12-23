@@ -610,42 +610,61 @@ export default function CompetitionDetailPage() {
     });
   }
 
+  function setDivisionCategoryIds(divisionId: string, categoryIds: string[]) {
+    setForm((f) => ({
+      ...f,
+      divisionCategories: [
+        ...f.divisionCategories.filter((row) => row.divisionId !== divisionId),
+        { divisionId, categoryIds },
+      ],
+    }));
+  }
+
   function toggleDivision(divisionId: string) {
     setForm((f) => {
       const selected = f.divisionIds.includes(divisionId);
-      const divisionIds = selected
-        ? f.divisionIds.filter((d) => d !== divisionId)
-        : [...f.divisionIds, divisionId];
-      const divisionCategories = selected
-        ? f.divisionCategories.filter((row) => row.divisionId !== divisionId)
-        : [
-            ...f.divisionCategories.filter((row) => row.divisionId !== divisionId),
-            { divisionId, categoryIds: personCategories.map((item) => item.id) },
-          ];
-      return { ...f, divisionIds, divisionCategories };
+      if (selected) {
+        return {
+          ...f,
+          divisionIds: f.divisionIds.filter((d) => d !== divisionId),
+          divisionCategories: f.divisionCategories.filter((row) => row.divisionId !== divisionId),
+        };
+      }
+      return {
+        ...f,
+        divisionIds: [...f.divisionIds, divisionId],
+        divisionCategories: [
+          ...f.divisionCategories.filter((row) => row.divisionId !== divisionId),
+          { divisionId, categoryIds: [] },
+        ],
+      };
     });
   }
 
   function toggleDivisionCategory(divisionId: string, categoryId: string) {
     setForm((f) => {
+      if (!f.divisionIds.includes(divisionId)) return f;
       const current = f.divisionCategories.find((row) => row.divisionId === divisionId);
       const categoryIds = current?.categoryIds || [];
       const nextIds = categoryIds.includes(categoryId)
         ? categoryIds.filter((id) => id !== categoryId)
         : [...categoryIds, categoryId];
-      const divisionCategories = nextIds.length
-        ? [
-            ...f.divisionCategories.filter((row) => row.divisionId !== divisionId),
-            { divisionId, categoryIds: nextIds },
-          ]
-        : f.divisionCategories.filter((row) => row.divisionId !== divisionId);
-      const divisionIds = nextIds.length
-        ? f.divisionIds.includes(divisionId)
-          ? f.divisionIds
-          : [...f.divisionIds, divisionId]
-        : f.divisionIds.filter((id) => id !== divisionId);
-      return { ...f, divisionIds, divisionCategories };
+      return {
+        ...f,
+        divisionCategories: [
+          ...f.divisionCategories.filter((row) => row.divisionId !== divisionId),
+          { divisionId, categoryIds: nextIds },
+        ],
+      };
     });
+  }
+
+  function selectAllDivisionCategories(divisionId: string) {
+    setDivisionCategoryIds(divisionId, personCategories.map((item) => item.id));
+  }
+
+  function clearDivisionCategories(divisionId: string) {
+    setDivisionCategoryIds(divisionId, []);
   }
 
   function listField(key: "requirements" | "refundPolicy", value: string) {
@@ -908,9 +927,9 @@ export default function CompetitionDetailPage() {
         <TabsContent value="divisions" className="mt-2">
           <Card>
             <CardHeader>
-              <CardTitle>Division сонгох</CardTitle>
+              <CardTitle>Division болон категори</CardTitle>
               <p className="text-sm text-muted-foreground">
-                Үндсэн хэсэгт сонгосон тоглолтын төрөлд холбосон ангилал энд гарна.
+                Эхлээд division сонгоод, дараа нь division бүр дээр категорио тохируулна. Нэг нэгээр тэмдэглэхийн оронд «Бүгдийг сонгох» ашиглаж болно.
               </p>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -925,71 +944,131 @@ export default function CompetitionDetailPage() {
                   {" "}хуудаснаа холбоно уу.
                 </p>
               ) : (
-                <div className="space-y-4">
+                <div className="space-y-6">
                   {divisionsByType.map(({ type, divisions: typeDivisions }) => (
-                    <div key={type.id} className="space-y-2">
+                    <div key={type.id} className="space-y-4 rounded-xl border p-4">
                       <div className="text-sm font-medium">{type.name}</div>
                       {typeDivisions.length ? (
-                        <div className="space-y-3">
-                          {typeDivisions.map((d) => {
-                            const selected = form.divisionIds.includes(d.id);
-                            const checkedIds = form.divisionCategories.find((row) => row.divisionId === d.id)?.categoryIds || [];
-                            return (
-                              <div
-                                key={d.id}
-                                className={cn(
-                                  "rounded-xl border p-3 space-y-3",
-                                  selected ? "border-primary/40 bg-primary/5" : "border-border"
-                                )}
-                              >
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant={selected ? "default" : "outline"}
-                                  onClick={() => toggleDivision(d.id)}
-                                >
-                                  {d.abbreviation} — {d.name}
-                                </Button>
-                                {selected && (
-                                  personCategories.length ? (
-                                    <div className="grid gap-2 sm:grid-cols-2">
-                                      {personCategories.map((cat) => (
-                                        <label
-                                          key={cat.id}
-                                          className="flex cursor-pointer items-start gap-2 rounded-lg border bg-background px-3 py-2 text-sm"
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            checked={checkedIds.includes(cat.id)}
-                                            onChange={() => toggleDivisionCategory(d.id, cat.id)}
-                                            className="mt-0.5 size-4 accent-primary"
-                                          />
-                                          <span>
-                                            <span className="font-medium">{cat.name}</span>
-                                            {cat.ruleLabel && (
-                                              <span className="block text-[11px] text-muted-foreground">{cat.ruleLabel}</span>
-                                            )}
-                                            {(cat.electName || cat.fallbackName) && (
-                                              <span className="block text-[11px] text-muted-foreground">
-                                                {cat.electName ? `Сонголт: ${cat.electName}` : ""}
-                                                {cat.electName && cat.fallbackName ? " · " : ""}
-                                                {cat.fallbackName ? `Хүрэлцэхгүй: ${cat.fallbackName}` : ""}
-                                              </span>
-                                            )}
-                                          </span>
-                                        </label>
-                                      ))}
-                                    </div>
-                                  ) : (
-                                    <p className="text-sm text-muted-foreground">
-                                      <Link href="/match-types?tab=categories" className="text-primary underline">Категори</Link> нэмнэ үү.
-                                    </p>
-                                  )
-                                )}
+                        <>
+                          <div className="space-y-2">
+                            <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                              1. Division сонгох
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {typeDivisions.map((d) => {
+                                const selected = form.divisionIds.includes(d.id);
+                                return (
+                                  <label
+                                    key={d.id}
+                                    className={cn(
+                                      "flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors",
+                                      selected
+                                        ? "border-primary bg-primary text-primary-foreground"
+                                        : "border-border bg-background hover:bg-muted/50",
+                                    )}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={selected}
+                                      onChange={() => toggleDivision(d.id)}
+                                      className="size-4 accent-primary"
+                                    />
+                                    <span className="font-medium">
+                                      {d.abbreviation} — {d.name}
+                                    </span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {form.divisionIds.some((id) => typeDivisions.some((d) => d.id === id)) ? (
+                            <div className="space-y-4 border-t pt-4">
+                              <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                                2. Категори сонгох
                               </div>
-                            );
-                          })}
-                        </div>
+                              {!personCategories.length ? (
+                                <p className="text-sm text-muted-foreground">
+                                  <Link href="/match-types?tab=categories" className="text-primary underline">Категори</Link> нэмнэ үү.
+                                </p>
+                              ) : (
+                                typeDivisions
+                                  .filter((d) => form.divisionIds.includes(d.id))
+                                  .map((d) => {
+                                    const checkedIds =
+                                      form.divisionCategories.find((row) => row.divisionId === d.id)?.categoryIds || [];
+                                    const allSelected =
+                                      personCategories.length > 0
+                                      && checkedIds.length === personCategories.length;
+                                    return (
+                                      <div
+                                        key={d.id}
+                                        className="space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-3"
+                                      >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                          <div className="text-sm font-semibold">
+                                            {d.abbreviation} — {d.name}
+                                          </div>
+                                          <div className="flex flex-wrap gap-2">
+                                            <Button
+                                              type="button"
+                                              size="sm"
+                                              variant="outline"
+                                              disabled={allSelected}
+                                              onClick={() => selectAllDivisionCategories(d.id)}
+                                            >
+                                              Бүгдийг сонгох
+                                            </Button>
+                                            <Button
+                                              type="button"
+                                              size="sm"
+                                              variant="outline"
+                                              disabled={!checkedIds.length}
+                                              onClick={() => clearDivisionCategories(d.id)}
+                                            >
+                                              Бүгдийг хасах
+                                            </Button>
+                                          </div>
+                                        </div>
+                                        <div className="grid gap-2 sm:grid-cols-2">
+                                          {personCategories.map((cat) => (
+                                            <label
+                                              key={cat.id}
+                                              className="flex cursor-pointer items-start gap-2 rounded-lg border bg-background px-3 py-2 text-sm"
+                                            >
+                                              <input
+                                                type="checkbox"
+                                                checked={checkedIds.includes(cat.id)}
+                                                onChange={() => toggleDivisionCategory(d.id, cat.id)}
+                                                className="mt-0.5 size-4 accent-primary"
+                                              />
+                                              <span>
+                                                <span className="font-medium">{cat.name}</span>
+                                                {cat.ruleLabel && (
+                                                  <span className="block text-[11px] text-muted-foreground">{cat.ruleLabel}</span>
+                                                )}
+                                                {(cat.electName || cat.fallbackName) && (
+                                                  <span className="block text-[11px] text-muted-foreground">
+                                                    {cat.electName ? `Сонголт: ${cat.electName}` : ""}
+                                                    {cat.electName && cat.fallbackName ? " · " : ""}
+                                                    {cat.fallbackName ? `Хүрэлцэхгүй: ${cat.fallbackName}` : ""}
+                                                  </span>
+                                                )}
+                                              </span>
+                                            </label>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    );
+                                  })
+                              )}
+                            </div>
+                          ) : (
+                            <p className="text-sm text-muted-foreground border-t pt-4">
+                              Division сонгоход категорийн жагсаалт энд гарна.
+                            </p>
+                          )}
+                        </>
                       ) : (
                         <p className="text-sm text-muted-foreground">Энэ төрөлд ангилал холбоогүй.</p>
                       )}
