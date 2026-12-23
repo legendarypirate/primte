@@ -259,26 +259,31 @@ export default function CompetitionsPage() {
     });
   }, [usedLevels]);
 
-  const filtered = useMemo(
-    () =>
-      items.filter(
-        (c) => {
-          const visibility =
-            status === "draft" ? c.published === false
-            : status === "published" ? c.published !== false
-            : status === "upcoming" ? competitionIsUpcoming(c)
-            : status === "past" ? competitionIsPast(c)
-            : !status || c.status === status;
-          return (
-            visibility
-            && competitionHasAnyMatchType(c, matchTypeIds)
-            && competitionHasAnyLevel(c, levelIds)
-            && matchesQuery(query, [c.title, c.subtitle, competitionTypeLabel(c), c.level, c.location, c.status, c.eventDate])
-          );
-        }
-      ),
-    [items, query, status, matchTypeIds, levelIds]
-  );
+  const filtered = useMemo(() => {
+    const list = items.filter((c) => {
+      const visibility =
+        status === "draft" ? c.published === false
+        : status === "published" ? c.published !== false
+        : status === "upcoming" ? competitionIsUpcoming(c)
+        : status === "past" ? competitionIsPast(c)
+        : !status || c.status === status;
+      return (
+        visibility
+        && competitionHasAnyMatchType(c, matchTypeIds)
+        && competitionHasAnyLevel(c, levelIds)
+        && matchesQuery(query, [c.title, c.subtitle, competitionTypeLabel(c), c.level, c.location, c.status, c.eventDate])
+      );
+    });
+    list.sort((a, b) => {
+      const da = normalizeEventDay(a.eventDate) || "";
+      const db = normalizeEventDay(b.eventDate) || "";
+      if (da && db) return db.localeCompare(da);
+      if (db) return 1;
+      if (da) return -1;
+      return a.title.localeCompare(b.title, "mn");
+    });
+    return list;
+  }, [items, query, status, matchTypeIds, levelIds]);
   const table = useClientTable(filtered, { resetKey: `${query}|${status}|${matchTypeIds.join(",")}|${levelIds.join(",")}` });
   const hasFilters = Boolean(
     (status && status !== "upcoming") || matchTypeIds.length || levelIds.length || query.trim(),
