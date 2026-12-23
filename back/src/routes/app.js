@@ -37,6 +37,7 @@ const {
   serializePersonCategory,
   eligiblePersonCategories,
   assertEligibleCategory,
+  filterCompetitionDivisionIds,
 } = require('../domain/personCategories');
 const competitionIncludes = competitionLookupInclude({ MatchType, CompetitionLevel });
 const { checkIn, checkOut, openSession, serializeSession, listPresentToday } = require('../services/attendanceService');
@@ -69,7 +70,7 @@ const {
 } = require('../services/orderCheckout');
 
 async function loadCompetitionDivisions(competition) {
-  const ids = competition.divisionIds || [];
+  const ids = filterCompetitionDivisionIds(competition, competition.divisionIds || []);
   if (!ids.length) return [];
   return Division.findAll({ where: { id: ids } });
 }

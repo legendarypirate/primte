@@ -633,11 +633,18 @@ export default function CompetitionDetailPage() {
       const nextIds = categoryIds.includes(categoryId)
         ? categoryIds.filter((id) => id !== categoryId)
         : [...categoryIds, categoryId];
-      const divisionCategories = [
-        ...f.divisionCategories.filter((row) => row.divisionId !== divisionId),
-        { divisionId, categoryIds: nextIds },
-      ];
-      return { ...f, divisionCategories };
+      const divisionCategories = nextIds.length
+        ? [
+            ...f.divisionCategories.filter((row) => row.divisionId !== divisionId),
+            { divisionId, categoryIds: nextIds },
+          ]
+        : f.divisionCategories.filter((row) => row.divisionId !== divisionId);
+      const divisionIds = nextIds.length
+        ? f.divisionIds.includes(divisionId)
+          ? f.divisionIds
+          : [...f.divisionIds, divisionId]
+        : f.divisionIds.filter((id) => id !== divisionId);
+      return { ...f, divisionIds, divisionCategories };
     });
   }
 

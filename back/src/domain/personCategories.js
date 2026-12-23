@@ -318,16 +318,40 @@ function sanitizeDivisionCategories(input, divisionIds, categories) {
     byDiv.set(divisionId, categoryIds);
   }
 
-  return [...allowedDiv].map((divisionId) => {
-    const categoryIds = byDiv.get(divisionId) || [];
-    const items = categoryIds.map((id) => byId.get(id)).filter(Boolean);
-    return {
-      divisionId,
-      categoryIds,
-      names: items.map((item) => item.name),
-      categories: items.map(categoryPayload),
-    };
-  });
+  return [...allowedDiv]
+    .map((divisionId) => {
+      const categoryIds = byDiv.get(divisionId) || [];
+      const items = categoryIds.map((id) => byId.get(id)).filter(Boolean);
+      return {
+        divisionId,
+        categoryIds,
+        names: items.map((item) => item.name),
+        categories: items.map(categoryPayload),
+      };
+    })
+    .filter((row) => row.categoryIds.length > 0);
+}
+
+function openDivisionIdSet(competition) {
+  const rows = Array.isArray(competition?.divisionCategories) ? competition.divisionCategories : [];
+  if (!rows.length) return null;
+  const ids = new Set();
+  for (const row of rows) {
+    const names = Array.isArray(row?.names) ? row.names : [];
+    const categoryIds = Array.isArray(row?.categoryIds) ? row.categoryIds : [];
+    if (!names.length && !categoryIds.length) continue;
+    const divisionId = String(row?.divisionId || '').trim();
+    if (divisionId) ids.add(divisionId);
+  }
+  return ids;
+}
+
+function filterCompetitionDivisionIds(competition, divisionIds) {
+  const open = openDivisionIdSet(competition);
+  const ids = uniqueIds(divisionIds);
+  if (!open) return ids;
+  if (!open.size) return [];
+  return ids.filter((id) => open.has(String(id)));
 }
 
 function flattenCategoryNames(divisionCategories) {
@@ -360,6 +384,7 @@ async function applyPersonCategoryFields(out) {
     raw = migrateLegacyDivisionCategories(divisionIds, out.categories, categories);
   }
   out.divisionCategories = sanitizeDivisionCategories(raw, divisionIds, categories);
+  out.divisionIds = uniqueIds(out.divisionCategories.map((row) => row.divisionId));
   out.categories = flattenCategoryNames(out.divisionCategories);
   return out;
 }
@@ -371,8 +396,9 @@ function categoryAllowedOnCompetition(competition, categoryName, divisionId) {
   const match = divisionId
     ? rows.find((row) => String(row.divisionId) === String(divisionId))
     : null;
+  if (divisionId && match && !(match.names || []).length) return false;
   const names = (match?.names || competition.categories || []).map((name) => String(name).toLowerCase());
-  if (!names.length) return true;
+  if (!names.length) return !divisionId;
   return names.includes(wanted) || names.includes(NAME_ALIASES[wanted] || wanted);
 }
 
@@ -407,5 +433,7 @@ module.exports = {
   applyPersonCategoryFields,
   categoryAllowedOnCompetition,
   assertEligibleCategory,
+  openDivisionIdSet,
+  filterCompetitionDivisionIds,
   ageOnDate,
 };

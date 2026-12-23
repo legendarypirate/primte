@@ -88,6 +88,7 @@ const {
   applyPersonCategoryFields,
   ensurePersonCategories,
   serializePersonCategory,
+  filterCompetitionDivisionIds,
 } = require("../domain/personCategories");
 const { resolveMemberNames } = require("../domain/names");
 const { deleteMember, deleteMembers } = require("../services/memberDelete");
@@ -155,7 +156,7 @@ const COMPETITION_FIELDS = [
 ];
 
 async function loadCompetitionDivisions(competition) {
-  const ids = competition.divisionIds || [];
+  const ids = filterCompetitionDivisionIds(competition, competition.divisionIds || []);
   if (!ids.length) return [];
   return Division.findAll({ where: { id: ids } });
 }
