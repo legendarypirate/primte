@@ -10,7 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
+import { MatchTypeDisciplineIcons } from "@/components/match-type-discipline-icons";
 import { api, tugrik } from "@/lib/api";
 import { ActionCell, IconActionButton } from "@/components/icon-action-button";
 import { DataTable, FilterField, StatusBadge, TableEmpty, matchesQuery, useClientTable } from "@/components/data-table";
@@ -124,7 +124,7 @@ export default function CompetitionsPage() {
   const [levels, setLevels] = useState<CompetitionLevel[]>([]);
   const [matchTypes, setMatchTypes] = useState<MatchType[]>([]);
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState("upcoming");
   const [matchTypeIds, setMatchTypeIds] = useState<string[]>([]);
   const [levelIds, setLevelIds] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
@@ -182,6 +182,8 @@ export default function CompetitionsPage() {
           const visibility =
             status === "draft" ? c.published === false
             : status === "published" ? c.published !== false
+            : status === "upcoming" ? c.published !== false && c.status === "upcoming"
+            : status === "past" ? c.status === "past"
             : !status || c.status === status;
           return (
             visibility
@@ -194,7 +196,9 @@ export default function CompetitionsPage() {
     [items, query, status, matchTypeIds, levelIds]
   );
   const table = useClientTable(filtered, { resetKey: `${query}|${status}|${matchTypeIds.join(",")}|${levelIds.join(",")}` });
-  const hasFilters = Boolean(status || matchTypeIds.length || levelIds.length || query.trim());
+  const hasFilters = Boolean(
+    (status && status !== "upcoming") || matchTypeIds.length || levelIds.length || query.trim(),
+  );
 
   function close() {
     setOpen(false);
@@ -240,7 +244,7 @@ export default function CompetitionsPage() {
         onPageSizeChange={table.setPageSize}
         hasActiveFilters={hasFilters}
         onClear={() => {
-          setStatus("");
+          setStatus("upcoming");
           setMatchTypeIds([]);
           setLevelIds([]);
           setQuery("");
@@ -249,6 +253,7 @@ export default function CompetitionsPage() {
           <>
             <FilterField label="Төлөв" className="w-36">
               <FieldSelect value={status} onChange={setStatus}>
+                <option value="upcoming">Удахгүй болох</option>
                 <option value="">Бүх төлөв</option>
                 <option value="draft">Ноорог</option>
                 <option value="published">Нийтэлсэн</option>
@@ -275,13 +280,13 @@ export default function CompetitionsPage() {
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead>Төлөв</TableHead>
               <TableHead>Нэр</TableHead>
               <TableHead>Төрөл</TableHead>
               <TableHead>Түвшин</TableHead>
               <TableHead>Огноо</TableHead>
               <TableHead>Хураамж</TableHead>
               <TableHead>Оролцогч</TableHead>
-              <TableHead>Төлөв</TableHead>
               <TableHead></TableHead>
             </TableRow>
           </TableHeader>
@@ -289,50 +294,20 @@ export default function CompetitionsPage() {
             {table.visible.map((c) => (
               <TableRow key={c.id}>
                 <TableCell>
+                  <StatusBadge active={c.published !== false} activeLabel="Нийтэлсэн" inactiveLabel="Ноорог" />
+                </TableCell>
+                <TableCell>
                   <div className="font-medium">{c.title}</div>
                 </TableCell>
                 <TableCell>
-                  {competitionTypeNames(c).length ? (
-                    <div className="flex flex-col items-start gap-1">
-                      {competitionTypeNames(c).map((name) => (
-                        <Badge
-                          key={name}
-                          variant="secondary"
-                          className="h-auto rounded-md px-2 py-0.5 text-[11px] font-medium leading-tight"
-                        >
-                          {name}
-                        </Badge>
-                      ))}
-                    </div>
-                  ) : (
-                    "—"
-                  )}
+                  <MatchTypeDisciplineIcons names={competitionTypeNames(c)} />
                 </TableCell>
                 <TableCell>{c.level || "—"}</TableCell>
                 <TableCell>{String(c.eventDate || "").slice(0, 10)}</TableCell>
                 <TableCell>{tugrik(c.fee)}</TableCell>
                 <TableCell>{c.joined || 0}/{c.capacity}</TableCell>
                 <TableCell>
-                  <StatusBadge active={c.published !== false} activeLabel="Нийтэлсэн" inactiveLabel="Ноорог" />
-                </TableCell>
-                <TableCell>
                   <ActionCell>
-                    {c.published === false && (
-                      <Button
-                        size="sm"
-                        onClick={async () => {
-                          try {
-                            await api(`/api/admin/competitions/${c.id}/publish`, { method: "POST" });
-                            toast.success("Нийтэллээ");
-                            await load();
-                          } catch (e) {
-                            toast.error(e instanceof Error ? e.message : "Алдаа");
-                          }
-                        }}
-                      >
-                        Нийтлэх
-                      </Button>
-                    )}
                     <Link
                       href={`/competitions/${c.id}/scoring`}
                       title="Оноо & үр дүн"
