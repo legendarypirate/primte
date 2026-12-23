@@ -28,6 +28,7 @@ type Competition = {
   title: string;
   subtitle?: string;
   eventDate?: string;
+  eventEndDate?: string;
   location?: string;
   capacity: number;
   fee: number;
@@ -70,6 +71,31 @@ function competitionTypeNames(c: Competition) {
 
 function competitionTypeLabel(c: Competition) {
   return competitionTypeNames(c).join(" · ");
+}
+
+function localDateKey(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function competitionLastEventDay(c: Competition) {
+  const raw = c.eventEndDate || c.eventDate;
+  if (!raw) return null;
+  return String(raw).slice(0, 10);
+}
+
+/** Past by API status or last event day before today. */
+function competitionIsPast(c: Competition) {
+  if (c.status === "past") return true;
+  const last = competitionLastEventDay(c);
+  return Boolean(last && last < localDateKey());
+}
+
+/** Published competitions that have not finished yet (by date / status). */
+function competitionIsUpcoming(c: Competition) {
+  return c.published !== false && !competitionIsPast(c);
 }
 
 function toggleId(ids: string[], id: string) {
@@ -182,8 +208,8 @@ export default function CompetitionsPage() {
           const visibility =
             status === "draft" ? c.published === false
             : status === "published" ? c.published !== false
-            : status === "upcoming" ? c.published !== false && c.status === "upcoming"
-            : status === "past" ? c.status === "past"
+            : status === "upcoming" ? competitionIsUpcoming(c)
+            : status === "past" ? competitionIsPast(c)
             : !status || c.status === status;
           return (
             visibility
