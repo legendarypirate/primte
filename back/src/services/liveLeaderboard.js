@@ -178,6 +178,18 @@ function registrationName(registration) {
   return full || member.name || '—';
 }
 
+function registrationParticipantMeta(registration, competitor) {
+  const member = registration?.Member;
+  const division = registration?.Division;
+  return {
+    memberCode: member?.memberCode || competitor?.bibNumber || '',
+    memberClass: member?.classification || '',
+    division: division?.abbreviation || division?.name || '',
+    category: registration?.category || '',
+    team: registration?.squadLabel || competitor?.Squad?.name || '',
+  };
+}
+
 function emptyScoreTotals() {
   return {
     points: 0,
@@ -241,14 +253,18 @@ async function getLeaderboardForCompetition(competitionId) {
     ));
     const scoredRow = competitor ? scoredByCompetitorId.get(competitor.id) : null;
     if (competitor) usedCompetitorIds.add(competitor.id);
+    const participant = registrationParticipantMeta(registration, competitor);
     results.push({
       competitorId: competitor?.id || null,
       registrationId: registration.id,
       name: scoredRow?.name || registrationName(registration),
-      bibNumber: scoredRow?.bibNumber || competitor?.bibNumber || registration.paymentReference || registration.Member?.memberCode || '',
-      division: scoredRow?.division || registration.Division?.name || registration.Division?.abbreviation || '',
-      category: scoredRow?.category || registration.category || '',
-      squadLabel: registration.squadLabel || competitor?.Squad?.name || '',
+      bibNumber: scoredRow?.bibNumber || competitor?.bibNumber || registration.paymentReference || participant.memberCode || '',
+      memberCode: scoredRow?.memberCode || participant.memberCode,
+      memberClass: scoredRow?.memberClass || participant.memberClass,
+      division: scoredRow?.division || participant.division,
+      category: scoredRow?.category || participant.category,
+      team: scoredRow?.team || participant.team,
+      squadLabel: participant.team,
       status: registration.status,
       ...(scoredRow ? {
         points: scoredRow.points,
@@ -277,6 +293,9 @@ async function getLeaderboardForCompetition(competitionId) {
       competitorId: competitor.id,
       registrationId: competitor.registrationId || null,
       ...competitorMeta(competitor),
+      memberCode: competitor.bibNumber || '',
+      memberClass: '',
+      team: competitor.Squad?.name || '',
       squadLabel: competitor.Squad?.name || '',
       status: competitor.status || 'ACTIVE',
       ...(scoredRow ? {
