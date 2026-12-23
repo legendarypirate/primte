@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { MatchTypeDisciplineIcons } from "@/components/match-type-discipline-icons";
 import { api } from "@/lib/api";
-import { clubDateTimeLabel } from "@/lib/club-time";
+import { clubDateTimeInput, clubDateTimeLabel } from "@/lib/club-time";
 import { ActionCell, IconActionButton } from "@/components/icon-action-button";
 import { DataTable, FilterField, StatusBadge, TableEmpty, matchesQuery, useClientTable } from "@/components/data-table";
 import { FieldSelect } from "@/components/field-select";
@@ -117,6 +117,16 @@ function eventStartDaysLeftLabel(c: Competition) {
   const days = clubDayDiff(clubDateKey(), start);
   if (days < 0) return null;
   if (days === 0) return "Өнөөдөр эхлэнэ";
+  return `${days} өдөр үлдсэн`;
+}
+
+function registrationCloseDaysLeftLabel(c: Competition) {
+  const input = clubDateTimeInput(c.registrationCloseAt);
+  if (!input) return null;
+  const closeDay = input.slice(0, 10);
+  const days = clubDayDiff(clubDateKey(), closeDay);
+  if (days < 0) return null;
+  if (days === 0) return "Өнөөдөр хаагдана";
   return `${days} өдөр үлдсэн`;
 }
 
@@ -366,7 +376,9 @@ export default function CompetitionsPage() {
           </TableHeader>
           <TableBody>
             {table.visible.map((c) => {
-              const eventDaysLeft = status === "upcoming" ? eventStartDaysLeftLabel(c) : null;
+              const showDayCounters = status === "upcoming" || status === "";
+              const regDaysLeft = showDayCounters ? registrationCloseDaysLeftLabel(c) : null;
+              const eventDaysLeft = showDayCounters ? eventStartDaysLeftLabel(c) : null;
               return (
               <TableRow key={c.id}>
                 <TableCell>
@@ -385,7 +397,10 @@ export default function CompetitionsPage() {
                 </TableCell>
                 <TableCell>{c.level || "—"}</TableCell>
                 <TableCell className="whitespace-nowrap text-muted-foreground">
-                  {clubDateTimeLabel(c.registrationCloseAt) || "—"}
+                  <div>{clubDateTimeLabel(c.registrationCloseAt) || "—"}</div>
+                  {regDaysLeft ? (
+                    <div className="mt-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">{regDaysLeft}</div>
+                  ) : null}
                 </TableCell>
                 <TableCell className="whitespace-nowrap">
                   <div>{formatListEventDay(c.eventDate)}</div>
