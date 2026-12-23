@@ -110,6 +110,20 @@ function competitionIsUpcoming(c: Competition) {
   return c.published !== false && !competitionIsPast(c);
 }
 
+function CompetitionListStatusBadge({ competition: c }: { competition: Competition }) {
+  if (competitionIsPast(c)) {
+    return (
+      <span className="rounded-full bg-slate-500/15 px-2 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-400">
+        Дууссан
+      </span>
+    );
+  }
+  if (c.published === false) {
+    return <StatusBadge active={false} inactiveLabel="Ноорог" />;
+  }
+  return <StatusBadge active activeLabel="Нийтэлсэн" inactiveLabel="Ноорог" />;
+}
+
 function toggleId(ids: string[], id: string) {
   return ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id];
 }
@@ -332,7 +346,7 @@ export default function CompetitionsPage() {
             {table.visible.map((c) => (
               <TableRow key={c.id}>
                 <TableCell>
-                  <StatusBadge active={c.published !== false} activeLabel="Нийтэлсэн" inactiveLabel="Ноорог" />
+                  <CompetitionListStatusBadge competition={c} />
                 </TableCell>
                 <TableCell>
                   <Link
