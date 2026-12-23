@@ -62,19 +62,6 @@ type SquadRow = {
   capacity: number;
 };
 type ScheduleRow = { day: string; stages: string; date: string; squads: string };
-type FactRow = { icon: string; title: string; body: string };
-
-const FACT_ICONS = [
-  { value: "group", label: "Баг / group" },
-  { value: "location", label: "Байршил" },
-  { value: "level", label: "Түвшин" },
-  { value: "calendar", label: "Огноо" },
-  { value: "target", label: "Стэйж" },
-  { value: "shots", label: "Буудалт" },
-  { value: "fee", label: "Хураамж" },
-  { value: "members", label: "Гишүүд" },
-];
-
 type CompetitionForm = {
   title: string;
   subtitle: string;
@@ -112,7 +99,6 @@ type CompetitionForm = {
   stages: StageRow[];
   squads: SquadRow[];
   schedule: ScheduleRow[];
-  facts: FactRow[];
   tags: string[];
 };
 
@@ -317,10 +303,8 @@ const emptyForm: CompetitionForm = {
   about: "", prizes: "", rules: "", extraInfo: "", mdName: "", mdPhone: "", mdEmail: "",
   squadCapacity: 8, squadsPerShift: 3, lateRegistrationNote: "", imageUrl: "",
   matchTypeIds: [], divisionIds: [], categories: [], divisionCategories: [], requirements: [], refundPolicy: [],
-  stages: [], squads: [], schedule: [], facts: [], tags: [],
+  stages: [], squads: [], schedule: [], tags: [],
 };
-
-const defaultFact = (): FactRow => ({ icon: "group", title: "", body: "" });
 
 function parseDivisionCategories(
   competition: { divisionIds?: string[]; categories?: string[]; divisionCategories?: DivisionCategoryRow[] },
@@ -422,11 +406,6 @@ export default function CompetitionDetailPage() {
       refundPolicy: c.refundPolicy || [],
       squads: parseSquads(c.squads, c.squadCapacity ?? 8),
       schedule: (c.schedule as ScheduleRow[])?.length ? (c.schedule as ScheduleRow[]) : [],
-      facts: ((c.facts as FactRow[]) || []).map((f) => ({
-        icon: f.icon || "group",
-        title: f.title || "",
-        body: f.body || "",
-      })),
       tags: (c.tags as string[]) || [],
     });
     setJoined(c.joined ?? 0);
@@ -473,6 +452,7 @@ export default function CompetitionDetailPage() {
           })),
         },
         matchTypeIds: form.matchTypeIds,
+        facts: [],
       };
       await api(`/api/admin/competitions/${id}`, { method: "PUT", body: JSON.stringify(payload) });
       toast.success("Хадгаллаа");
@@ -1272,68 +1252,6 @@ export default function CompetitionDetailPage() {
               <div className="space-y-1"><Label>Шагналт байрууд</Label><Textarea rows={4} value={form.prizes} onChange={(e) => setForm({ ...form, prizes: e.target.value })} /></div>
               <div className="space-y-1"><Label>Дүрэм</Label><Textarea rows={4} value={form.rules} onChange={(e) => setForm({ ...form, rules: e.target.value })} /></div>
               <div className="space-y-1"><Label>Нэмэлт мэдээлэл</Label><Textarea rows={3} value={form.extraInfo} onChange={(e) => setForm({ ...form, extraInfo: e.target.value })} /></div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <div>
-                <CardTitle>Онцлох баримтууд (Facts)</CardTitle>
-                <p className="text-xs text-muted-foreground mt-0.5">Вэбсайтын тэмцээний хуудсанд харагдах товч мэдээллийн картууд</p>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setForm({ ...form, facts: [...form.facts, defaultFact()] })}
-              >
-                + Баримт нэмэх
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {form.facts.map((fact, idx) => (
-                <div key={idx} className="grid gap-2 rounded-lg border p-3 md:grid-cols-3">
-                  <FieldSelect
-                    value={fact.icon}
-                    onChange={(icon) => {
-                      const facts = [...form.facts];
-                      facts[idx] = { ...fact, icon };
-                      setForm({ ...form, facts });
-                    }}
-                  >
-                    {FACT_ICONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
-                    ))}
-                  </FieldSelect>
-                  <Input
-                    placeholder="Гарчиг"
-                    value={fact.title}
-                    onChange={(e) => {
-                      const facts = [...form.facts];
-                      facts[idx] = { ...fact, title: e.target.value };
-                      setForm({ ...form, facts });
-                    }}
-                  />
-                  <div className="flex items-center gap-2">
-                    <Input
-                      placeholder="Тайлбар"
-                      value={fact.body}
-                      onChange={(e) => {
-                        const facts = [...form.facts];
-                        facts[idx] = { ...fact, body: e.target.value };
-                        setForm({ ...form, facts });
-                      }}
-                    />
-                    <IconActionButton
-                      action="delete"
-                      onClick={() => setForm({ ...form, facts: form.facts.filter((_, j) => j !== idx) })}
-                    />
-                  </div>
-                </div>
-              ))}
-              {!form.facts.length && (
-                <p className="text-center py-4 text-xs text-muted-foreground">Баримт бүртгэгдээгүй байна</p>
-              )}
             </CardContent>
           </Card>
         </TabsContent>
