@@ -692,6 +692,36 @@ router.post('/wallet/topup', async (req, res) => {
   res.json({ balance: req.member.walletBalance, member: serializeMember(req.member, req) });
 });
 
+router.post('/wallet/withdraw', async (req, res) => {
+  const gross = Math.round(Number(req.body?.amount || 0));
+  if (gross <= 0) return res.status(400).json({ message: 'Дүн буруу.' });
+  if (req.member.walletBalance < gross) {
+    return res.status(400).json({ message: 'Үлдэгдэл хүрэлцэхгүй.' });
+  }
+  const vat = Math.round(gross * 0.1);
+  const net = gross - vat;
+  await sequelize.transaction(async (t) => {
+    await req.member.decrement('walletBalance', { by: gross, transaction: t });
+    await Transaction.create(
+      {
+        memberId: req.member.id,
+        title: `Wallet таталт (гардуулах ${net}, НӨАТ ${vat})`,
+        amount: -gross,
+        kind: 'topup',
+      },
+      { transaction: t }
+    );
+  });
+  await req.member.reload();
+  res.json({
+    balance: req.member.walletBalance,
+    gross,
+    vat,
+    net,
+    member: serializeMember(req.member, req),
+  });
+});
+
 router.get('/orders', async (req, res) => {
   await refreshMemberPendingOrders(req.member.id);
   const orders = await Order.findAll({
