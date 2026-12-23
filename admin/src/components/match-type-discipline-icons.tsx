@@ -12,7 +12,7 @@ const SILHOUETTE =
 
 export function MatchTypeDisciplineIcons({
   names,
-  size = 28,
+  size = 22,
   className,
 }: {
   names: string[];
@@ -22,10 +22,10 @@ export function MatchTypeDisciplineIcons({
   const ids = disciplinesFromNames(names);
   if (!ids.length) return <span className="text-muted-foreground">—</span>;
 
-  const chip = Math.max(size + 12, 40);
+  const chip = Math.max(Math.round((size + 12) * 0.8), 32);
 
   return (
-    <div className={cn("flex flex-wrap items-center gap-1.5", className)}>
+    <div className={cn("flex flex-wrap items-center gap-1", className)}>
       {ids.map((id) => {
         const meta = DISCIPLINE_META[id];
         return (
@@ -33,7 +33,7 @@ export function MatchTypeDisciplineIcons({
             key={id}
             title={meta.label}
             className={cn(
-              "inline-flex shrink-0 items-center justify-center rounded-lg bg-gradient-to-b p-1.5",
+              "inline-flex shrink-0 items-center justify-center rounded-md bg-gradient-to-b p-1",
               "shadow-[0_1px_3px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.07)]",
               "ring-1 ring-amber-600/35",
               CHIP[id],

@@ -73,24 +73,36 @@ function competitionTypeLabel(c: Competition) {
   return competitionTypeNames(c).join(" · ");
 }
 
-function localDateKey(d = new Date()) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+const CLUB_TZ = "Asia/Ulaanbaatar";
+
+function clubDateKey(d = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: CLUB_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
+
+function normalizeEventDay(value: unknown) {
+  const raw = String(value || "").trim();
+  if (!raw) return null;
+  const dateOnly = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (dateOnly) return dateOnly[1];
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return clubDateKey(parsed);
 }
 
 function competitionLastEventDay(c: Competition) {
-  const raw = c.eventEndDate || c.eventDate;
-  if (!raw) return null;
-  return String(raw).slice(0, 10);
+  return normalizeEventDay(c.eventEndDate || c.eventDate);
 }
 
-/** Past by API status or last event day before today. */
+/** Event finished before today (club calendar). */
 function competitionIsPast(c: Competition) {
-  if (c.status === "past") return true;
   const last = competitionLastEventDay(c);
-  return Boolean(last && last < localDateKey());
+  if (last) return last < clubDateKey();
+  return c.status === "past";
 }
 
 /** Published competitions that have not finished yet (by date / status). */
@@ -323,7 +335,12 @@ export default function CompetitionsPage() {
                   <StatusBadge active={c.published !== false} activeLabel="Нийтэлсэн" inactiveLabel="Ноорог" />
                 </TableCell>
                 <TableCell>
-                  <div className="font-medium">{c.title}</div>
+                  <Link
+                    href={`/competitions/${c.id}`}
+                    className="font-medium text-foreground hover:text-primary hover:underline"
+                  >
+                    {c.title}
+                  </Link>
                 </TableCell>
                 <TableCell>
                   <MatchTypeDisciplineIcons names={competitionTypeNames(c)} />
@@ -341,7 +358,6 @@ export default function CompetitionsPage() {
                     >
                       <Trophy className="size-4 text-amber-500" />
                     </Link>
-                    <IconActionButton action="edit" onClick={() => router.push(`/competitions/${c.id}`)} />
                     <IconActionButton
                       action="delete"
                       onClick={async () => {
