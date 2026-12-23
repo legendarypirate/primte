@@ -75,3 +75,11 @@ test('a 13-year-old girl can take Grand Junior or elect Super Junior / Junior, p
 test('uncategorized is always eligible', () => {
   assert.equal(memberEligibleFor(cat('uncategorized'), {}, '2026-01-01'), true);
 });
+
+test('junior program member without birthday can take youth categories and Lady', () => {
+  const member = { gender: 'эм', MemberType: { category: 'junior' } };
+  assert.equal(memberEligibleFor(cat('grand_junior'), member, '2026-09-01'), true);
+  assert.equal(memberEligibleFor(cat('super_junior'), member, '2026-09-01'), true);
+  assert.equal(memberEligibleFor(cat('lady'), member, '2026-09-01'), true);
+  assert.equal(memberEligibleFor(cat('senior'), member, '2026-09-01'), false);
+});

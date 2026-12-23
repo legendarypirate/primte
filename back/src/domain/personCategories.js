@@ -216,12 +216,24 @@ function serializePersonCategory(row) {
   };
 }
 
+function memberProgramCategory(member = {}) {
+  if (member.category) return String(member.category).trim().toLowerCase();
+  const type = member.MemberType || member.memberType;
+  if (type?.category) return String(type.category).trim().toLowerCase();
+  return '';
+}
+
 function memberEligibleFor(row, member = {}, matchDate) {
-  if (row.code === 'uncategorized' || (!row.gender && !row.ageRule)) return true;
+  const code = String(row.code || '').trim().toLowerCase();
+  if (code === 'uncategorized' || (!row.gender && !row.ageRule)) return true;
   if (row.gender === 'female' && !isFemale(member.gender)) return false;
   if (!row.ageRule || !row.ageLimit) return true;
   const birthday = parseDate(member.birthday);
-  if (!birthday) return false;
+  if (!birthday) {
+    if (row.ageRule === 'under_year_end' && memberProgramCategory(member) === 'junior') return true;
+    if (row.ageRule === 'over_match_day') return false;
+    return false;
+  }
   const onDate = parseDate(matchDate) || new Date();
   if (row.ageRule === 'under_year_end') {
     return onDate.getFullYear() <= birthday.getFullYear() + Number(row.ageLimit);
