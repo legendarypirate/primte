@@ -11,7 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { MatchTypeDisciplineIcons } from "@/components/match-type-discipline-icons";
-import { api, tugrik } from "@/lib/api";
+import { api } from "@/lib/api";
+import { clubDateTimeLabel } from "@/lib/club-time";
 import { ActionCell, IconActionButton } from "@/components/icon-action-button";
 import { DataTable, FilterField, StatusBadge, TableEmpty, matchesQuery, useClientTable } from "@/components/data-table";
 import { FieldSelect } from "@/components/field-select";
@@ -29,6 +30,7 @@ type Competition = {
   subtitle?: string;
   eventDate?: string;
   eventEndDate?: string;
+  registrationCloseAt?: string;
   location?: string;
   capacity: number;
   fee: number;
@@ -96,6 +98,26 @@ function normalizeEventDay(value: unknown) {
 
 function competitionLastEventDay(c: Competition) {
   return normalizeEventDay(c.eventEndDate || c.eventDate);
+}
+
+function formatListEventDay(value?: string) {
+  const day = normalizeEventDay(value);
+  return day ? day.replace(/-/g, ".") : "—";
+}
+
+function clubDayDiff(fromDay: string, toDay: string) {
+  const fromMs = new Date(`${fromDay}T12:00:00+08:00`).getTime();
+  const toMs = new Date(`${toDay}T12:00:00+08:00`).getTime();
+  return Math.round((toMs - fromMs) / 86_400_000);
+}
+
+function eventStartDaysLeftLabel(c: Competition) {
+  const start = normalizeEventDay(c.eventDate);
+  if (!start) return null;
+  const days = clubDayDiff(clubDateKey(), start);
+  if (days < 0) return null;
+  if (days === 0) return "Өнөөдөр эхлэнэ";
+  return `${days} өдөр үлдсэн`;
 }
 
 /** Event finished before today (club calendar). */
@@ -336,14 +358,16 @@ export default function CompetitionsPage() {
               <TableHead>Нэр</TableHead>
               <TableHead>Төрөл</TableHead>
               <TableHead>Түвшин</TableHead>
-              <TableHead>Огноо</TableHead>
-              <TableHead>Хураамж</TableHead>
+              <TableHead className="whitespace-nowrap">Бүртгэл хаагдах огноо</TableHead>
+              <TableHead className="whitespace-nowrap">Тэмцээн эхлэх огноо</TableHead>
               <TableHead>Оролцогч</TableHead>
               <TableHead></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {table.visible.map((c) => (
+            {table.visible.map((c) => {
+              const eventDaysLeft = status === "upcoming" ? eventStartDaysLeftLabel(c) : null;
+              return (
               <TableRow key={c.id}>
                 <TableCell>
                   <CompetitionListStatusBadge competition={c} />
@@ -360,8 +384,17 @@ export default function CompetitionsPage() {
                   <MatchTypeDisciplineIcons names={competitionTypeNames(c)} />
                 </TableCell>
                 <TableCell>{c.level || "—"}</TableCell>
-                <TableCell>{String(c.eventDate || "").slice(0, 10)}</TableCell>
-                <TableCell>{tugrik(c.fee)}</TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground">
+                  {clubDateTimeLabel(c.registrationCloseAt) || "—"}
+                </TableCell>
+                <TableCell className="whitespace-nowrap">
+                  <div>{formatListEventDay(c.eventDate)}</div>
+                  {eventDaysLeft ? (
+                    <div className="mt-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+                      {eventDaysLeft}
+                    </div>
+                  ) : null}
+                </TableCell>
                 <TableCell>{c.joined || 0}/{c.capacity}</TableCell>
                 <TableCell>
                   <ActionCell>
@@ -383,7 +416,8 @@ export default function CompetitionsPage() {
                   </ActionCell>
                 </TableCell>
               </TableRow>
-            ))}
+            );
+            })}
             {table.visible.length === 0 && <TableEmpty colSpan={8}>Тэмцээн алга.</TableEmpty>}
           </TableBody>
         </Table>
